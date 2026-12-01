@@ -33,7 +33,7 @@ ForestPilot instance namespace.
 | `sensors/depth/image` | `sensor_msgs/msg/Image` | Normalize depth to `32FC1` in metres. Treat non-finite, non-positive and out-of-range values as invalid. |
 | `sensors/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Intrinsics and dimensions must match the depth stream and its optical frame. |
 | `sensors/depth/points` | `sensor_msgs/msg/PointCloud2` | Compact XYZ in the depth optical frame, with the original depth acquisition stamp. |
-| `sensors/points` | `sensor_msgs/msg/PointCloud2` | Use XYZ in metres and the sensor frame. Validate layout and remove invalid points before integration. |
+| `sensors/points` | `sensor_msgs/msg/PointCloud2` | Finite filtered LiDAR XYZ in the configured common frame with the original acquisition stamp. |
 | `sensors/imu` | `sensor_msgs/msg/Imu` | Use SI units and explicit frame and covariance semantics. |
 | `localization/odometry` | `nav_msgs/msg/Odometry` | Pose in the parent frame and twist in the child frame, with source validity reported separately. |
 | `diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | Report missing, invalid and stale samples with component identity. Consumer timeouts independently detect silent publishers. |
@@ -66,8 +66,38 @@ pixel stride. [ROS depth image convention](https://github.com/ros-infrastructure
 `health/rgb` and `health/depth` report missing, invalid and stale data from
 the camera processor. The steady clock expires valid inputs even when
 simulated time stops. A ROS time jump backwards clears unmatched depth
-frames and calibration messages. Enable the processor with
-`perception:=true` in the core launch. The forest Compose stack enables it.
+frames and calibration messages.
+
+The LiDAR processor consumes `input/lidar/points` with scalar floating-point
+XYZ fields. Organized clouds may include point and row padding and either
+byte order. It drops non-finite returns, filters radial distance in the
+sensor frame, and keeps every `point_stride`-th surviving point. Then it
+looks up TF2 at the nonzero acquisition stamp and publishes compact XYZ
+in `target_frame`. The default range is `[0.2, 20.0)` metres and the default
+target is `base_link`. `health/lidar` reports malformed, empty, untransformable
+or expired scans. A backwards ROS time jump clears cached dynamic transforms.
+[ROS PointCloud2 contract](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
+
+Enable both processors with `perception:=true` in the core launch. The forest
+Compose stack enables them by default. Camera and LiDAR watchdogs publish
+separate health topics. `required_inputs` in the safety profile determines
+which streams gate the supervisor.
+
+### Camera and LiDAR timing with IMU
+
+The camera, LiDAR and normalized IMU preserve acquisition time in the same
+ROS clock domain. RGB, depth and LiDAR run at independent rates. Future
+fusion can use a normalized IMU sample with the same stamp or interpolate
+between the nearest measurements on both sides within a configured time
+window. The forest check exercises a 50 ms window on each side and verifies
+the sensor-to-IMU transforms. Interpolation and state estimation belong to
+the localization pipeline.
+
+Future mapping can use the configured `lidar_frame` and the cloud stamp to
+recover the LiDAR origin in the mapping frame. `sensors/points` coordinates
+express the returns in `target_frame`. Use the source optical frame and stamp
+for depth points. Discard out-of-order and pre-reset observations before
+consuming them in a fusion or mapping buffer.
 
 ## Mapping and planning interfaces
 

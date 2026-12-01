@@ -33,6 +33,7 @@ apart. The Oak-D Lite model supplies RGB and depth, and Gazebo publishes
 | `/forestpilot/input/camera/rgb/image_raw` | 1920 × 1080 `rgb8` in the upstream `camera_link` |
 | `/forestpilot/input/camera/depth/image_raw` | 640 × 480 `32FC1` in the upstream `camera_link` |
 | `/forestpilot/input/camera/rgb/camera_info`, `/forestpilot/input/camera/depth/camera_info` | Intrinsics from the simulated cameras |
+| `/forestpilot/input/lidar/points` | Organized returns from the X500's forward-facing 3D LiDAR in `lidar_link` |
 | `/fmu/out/vehicle_status_v4` | PX4 `VehicleStatus` over the Micro XRCE-DDS Agent |
 | `/forestpilot/vehicle/state` | Normalized connection, arming, failsafe and mode state |
 
@@ -40,6 +41,10 @@ The bridged camera streams preserve the upstream Gazebo frame ID. The camera
 processor publishes normalized RGB and depth in `oakd_optical_frame` and
 projects depth into `sensors/depth/points`. A static transform places the
 optical frame at the shared simulated lens origin relative to `base_link`.
+The simulated LiDAR scans 181 horizontal directions and 13 vertical
+directions at 12 Hz over a 0.2–20 m range. The LiDAR processor publishes
+filtered XYZ to `/forestpilot/sensors/points` in `base_link`.
+[Sensor frames and mounts](../docs/architecture/coordinate-systems.md)
 
 ### Verify the live simulation and restart
 
@@ -57,9 +62,10 @@ docker compose -f simulation/compose.yaml down
 Use the same `exec` prefix to run `ros2 topic list -t` in the ROS container.
 Inspect startup failures with `docker compose -f simulation/compose.yaml logs`.
 
-### Verify normalized camera data
+### Verify normalized camera and LiDAR data
 
-Run the check with the forest stack up.
+Run the check with the forest stack up. It verifies the normalized streams,
+depth calibration and the time and frame alignment with IMU samples.
 
 ```sh
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /perception-checks/check-perception.py live

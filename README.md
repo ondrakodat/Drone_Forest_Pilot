@@ -20,13 +20,13 @@ docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
 docker build --file scripts/phase2/Dockerfile --tag forestpilot-phase2:local .
 docker compose -f simulation/compose.yaml up -d
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
-docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-sensors.py
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /perception-checks/check-perception.py live
 docker compose -f simulation/compose.yaml down
 ```
 
-The checks confirm live PX4 telemetry and simulated RGB, depth, IMU and
-odometry. The default world is a medium-density forest. The simulation guide
-lists the other layouts and the restart check. [Simulation guide](simulation/README.md)
+The checks confirm live PX4 telemetry and normalized RGB, depth and LiDAR
+streams with IMU timing. The default world is a medium-density forest. The
+simulation guide lists the other layouts and the restart check. [Simulation guide](simulation/README.md)
 
 The development guide covers native Ubuntu 24.04 setup and the ROS 2 test
 suite. [Development environment](docs/development-environment.md)
@@ -36,7 +36,8 @@ suite. [Development environment](docs/development-environment.md)
 | Area | Implemented capability |
 | --- | --- |
 | Sensor and localization monitoring | Validates IMU and odometry frames, samples and timestamps. Reports invalid or stale input, including when simulation time pauses. |
-| Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, IMU and ground-truth odometry. |
+| Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
+| Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | Mapping and navigation | Defines a sparse 3D occupancy snapshot, exploration states and timed trajectory and clearance interfaces. |
 | PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
@@ -46,9 +47,11 @@ The diagram shows the inputs verified in the headless forest simulation.
 
 ```mermaid
 flowchart TD
-    Gazebo["X500 in Gazebo"] -->|"Simulation time, IMU, odometry and images"| Bridge["ROS–Gazebo bridge"]
+    Gazebo["X500 in Gazebo"] -->|"Simulation time and sensor data"| Bridge["ROS–Gazebo bridge"]
     Bridge --> IMU["IMU monitor"]
     Bridge --> Odom["Localization monitor"]
+    Bridge --> Perception["Camera and LiDAR processors"]
+    Perception --> Observations["Normalized images and XYZ clouds"]
     IMU -->|"Input health"| Safety["Safety supervisor"]
     Odom -->|"Input health"| Safety
     Safety --> Status["ROS 2 safety status and events"]
@@ -66,9 +69,9 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-Phases 0 through 2 are complete. Phase 3 validates and normalizes camera,
-depth and point-cloud inputs. Later milestones cover 3D mapping from
-observations, frontier selection and autonomous navigation in simulated forests.
+Phases 0 through 3 are complete. Phase 4 develops localization from
+simulated ground truth and prepares estimator integration. Later milestones
+cover 3D mapping, frontier selection and autonomous navigation in simulated forests.
 [Development checklist](TODO.md)
 
 ## License

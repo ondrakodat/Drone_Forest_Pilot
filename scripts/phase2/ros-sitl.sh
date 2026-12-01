@@ -70,6 +70,14 @@ cat > "$bridge_config" <<EOF
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
   lazy: true
+- ros_topic_name: input/lidar/points
+  gz_topic_name: /forestpilot_sim/lidar/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: lidar_link
+  lazy: true
 EOF
 
 /opt/forestpilot-xrce/bin/MicroXRCEAgent udp4 -p 8888 &
@@ -80,7 +88,14 @@ ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -p "con
 pids+=("$!")
 # The simulated RGB and depth lenses share an origin in the upstream Oak-D Lite SDF.
 ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id oakd_optical_frame \
-    --x 0.13233 --y 0 --z 0.26078 --qx -0.5 --qy 0.5 --qz -0.5 --qw 0.5 &
+    --x 0.13233 --y 0 --z 0.26078 --qx -0.5 --qy 0.5 --qz -0.5 --qw 0.5 \
+    --ros-args -r __node:=sim_camera_transform &
+pids+=("$!")
+ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id lidar_link \
+    --x 0.16 --y 0 --z 0.34 --ros-args -r __node:=sim_lidar_transform &
+pids+=("$!")
+ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link \
+    --ros-args -r __node:=sim_imu_transform &
 pids+=("$!")
 ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true &
 pids+=("$!")

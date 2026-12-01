@@ -16,6 +16,13 @@
     min_depth_m: 0.2
     max_depth_m: 19.1
     pixel_stride: 4
+/**/lidar_processor:
+  ros__parameters:
+    lidar_frame: lidar_link
+    target_frame: base_link
+    min_range_m: 0.2
+    max_range_m: 20.0
+    point_stride: 1
 /**/localization_monitor:
   ros__parameters:
     odom_frame: odom

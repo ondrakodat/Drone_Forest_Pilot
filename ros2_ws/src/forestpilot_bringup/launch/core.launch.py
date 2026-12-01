@@ -13,6 +13,10 @@ CORE_NODES = (
     ("forestpilot_localization", "localization_monitor"),
     ("forestpilot_safety", "safety_supervisor"),
 )
+PERCEPTION_NODES = (
+    ("forestpilot_sensors", "camera_processor"),
+    ("forestpilot_sensors", "lidar_processor"),
+)
 
 
 def launch_core(context):
@@ -25,7 +29,7 @@ def launch_core(context):
         raise FileNotFoundError(f"ROS parameter profile does not exist: {config}")
     nodes = CORE_NODES
     if LaunchConfiguration("perception").perform(context) == "true":
-        nodes += (("forestpilot_sensors", "camera_processor"),)
+        nodes += PERCEPTION_NODES
 
     return [
         LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, parameters={config}"),

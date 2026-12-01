@@ -167,3 +167,18 @@ all 14 workspace tests passed. [PX4 DDS version guidance](https://docs.px4.io/v1
 
 PX4 reported the upstream SDFormat `gz_frame_id` warning and the absence of
 a ground-control connection during the disarmed run. [Reproduce the live checks](../simulation/README.md#verify-the-live-simulation-and-restart)
+
+## Phase 3 verification record
+
+The Jazzy workspace built all 11 packages and passed 21 tests on 2026-12-01.
+The existing ROS core, Gazebo bridges and PX4 adapter checks also passed.
+The live perception check passed in all seven forest layouts.
+
+| Check | Result |
+| --- | --- |
+| Camera normalization | Tests cover padded BGR, big-endian millimetre depth, invalid pixels, malformed dimensions and mismatched or unsupported calibration. The live RGB, metric depth, matching calibration and optical XYZ streams kept their acquisition stamps. |
+| LiDAR normalization | Tests cover padded organized clouds, byte order, malformed or overlapping XYZ fields, range filtering and TF2 lookup at scan time. The live output contained finite XYZ in `base_link`. |
+| Alignment with IMU | For each live camera stream and the LiDAR stream, the probe found a matching IMU sample or samples within 50 ms on both sides. TF2 resolved the camera and LiDAR mounts relative to `imu_link`. |
+| Stream outage | Stopping the medium-forest SITL service made camera and LiDAR inputs unavailable. Restarting it restored normalized data and IMU alignment. |
+
+[Reproduce the Phase 3 checks](../simulation/README.md#verify-normalized-camera-and-lidar-data)

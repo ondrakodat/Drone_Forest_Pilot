@@ -455,24 +455,29 @@ the medium forest verified telemetry expiry, reconnection and sensor recovery.
 
 ## 8.2 LiDAR processing
 
-- [ ] Define point cloud input.
-- [ ] Validate point cloud data.
-- [ ] Remove invalid points.
-- [ ] Apply configurable filtering.
-- [ ] Transform point clouds into a common coordinate frame.
-- [ ] Prepare point cloud data for mapping.
+- [x] Define point cloud input.
+- [x] Validate point cloud data.
+- [x] Remove invalid points.
+- [x] Apply configurable filtering.
+- [x] Transform point clouds into a common coordinate frame.
+- [x] Prepare point cloud data for mapping.
 
 ## 8.3 Sensor fusion preparation
 
-- [ ] Define timestamp synchronization.
-- [ ] Define coordinate transformations.
-- [ ] Document sensor frame conventions.
-- [ ] Prepare camera and IMU synchronization.
-- [ ] Prepare future LiDAR and IMU integration.
+- [x] Define timestamp synchronization.
+- [x] Define coordinate transformations.
+- [x] Document sensor frame conventions.
+- [x] Prepare camera and IMU synchronization.
+- [x] Prepare future LiDAR and IMU integration.
 
 Acceptance criteria:
 
 The system must correctly receive, validate and publish normalized sensor data.
+
+Phase 3 acceptance passed. The forest simulation publishes normalized RGB,
+depth and LiDAR with preserved acquisition timestamps, calibrated frames
+and watchdog reports. The live check verifies time and frame alignment with
+IMU. [Verification record](docs/development-environment.md#phase-3-verification-record)
 
 ---
 

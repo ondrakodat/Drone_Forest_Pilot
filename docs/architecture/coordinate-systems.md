@@ -11,6 +11,21 @@ metres, angular values in radians and rotations as normalized quaternions.
 | Sensor frame | Measured extrinsic relative to the vehicle. | Vehicle description or calibrated static TF. |
 | `*_optical_frame` | Image axes, X right, Y down, Z forward. | Static camera-to-optical transform. |
 
+The forest simulator publishes static transforms from `base_link` to the
+following sensor frames. All translation components are in metres in the
+body's front-left-up axes.
+
+| Frame | Mount in `base_link` | Axes |
+| --- | --- | --- |
+| `imu_link` | `(0, 0, 0)` | Front, left, up |
+| `lidar_link` | `(0.16, 0, 0.34)` | Front, left, up |
+| `oakd_optical_frame` | `(0.13233, 0, 0.26078)` | Right, down, forward |
+
+The Oak-D Lite simulated RGB and depth lenses share an origin. From that
+origin an optical vector `(x, y, z)` becomes `(z, -x, -y)` in body axes.
+Use the calibrated transforms and frame IDs supplied by drivers for a
+physical vehicle. [Simulated sensor topics](../../simulation/README.md#px4-x500-in-a-forest)
+
 An initial simulation may publish an identity `map → odom` only when the
 two origins and axes are aligned. TF frame identifiers are unprefixed here
 for one instance. A multi-instance configuration needs unique TF identifiers

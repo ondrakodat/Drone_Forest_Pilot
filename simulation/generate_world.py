@@ -67,6 +67,38 @@ def add_tree(world, index, x, y, radius, height):
         )
 
 
+def add_lidar(vehicle):
+    link = element(vehicle, "link", name="lidar_link")
+    element(link, "pose", "0.16 0 0.34 0 0 0", relative_to="base_link")
+    inertial = element(link, "inertial")
+    element(inertial, "mass", 0.04)
+    inertia = element(inertial, "inertia")
+    for axis in ("ixx", "iyy", "izz"):
+        element(inertia, axis, 0.00001)
+
+    joint = element(vehicle, "joint", name="lidar_mount", type="fixed")
+    element(joint, "parent", "base_link")
+    element(joint, "child", "lidar_link")
+
+    sensor = element(link, "sensor", name="forest_lidar", type="gpu_lidar")
+    element(sensor, "topic", "/forestpilot_sim/lidar")
+    element(sensor, "gz_frame_id", "lidar_link")
+    element(sensor, "update_rate", 12)
+    element(sensor, "always_on", "true")
+    lidar = element(sensor, "lidar")
+    scan = element(lidar, "scan")
+    for name, samples, angle in (("horizontal", 181, 0.9), ("vertical", 13, 0.22)):
+        axis = element(scan, name)
+        element(axis, "samples", samples)
+        element(axis, "resolution", 1)
+        element(axis, "min_angle", -angle)
+        element(axis, "max_angle", angle)
+    ranges = element(lidar, "range")
+    element(ranges, "min", 0.2)
+    element(ranges, "max", 20.0)
+    element(ranges, "resolution", 0.01)
+
+
 def generate_world(scenario, layout):
     sdf = ET.Element("sdf", version="1.9")
     world = element(sdf, "world", name=f"forest_{scenario}")
@@ -112,6 +144,7 @@ def generate_world(scenario, layout):
     vehicle = element(world, "model", name="x500_depth_0")
     element(vehicle, "pose", "0 0 0.25 0 0 0")
     element(element(vehicle, "include", merge="true"), "uri", "model://x500_depth")
+    add_lidar(vehicle)
     odometry = element(
         vehicle, "plugin", filename="gz-sim-odometry-publisher-system", name="gz::sim::systems::OdometryPublisher",
     )

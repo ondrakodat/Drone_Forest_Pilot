@@ -15,5 +15,6 @@ setup(
     entry_points={"console_scripts": [
         "sensor_monitor = forestpilot_sensors.node:main",
         "camera_processor = forestpilot_sensors.camera:main",
+        "lidar_processor = forestpilot_sensors.lidar:main",
     ]},
 )
