@@ -1,0 +1,1030 @@
+# ForestPilot – Master Development TODO
+
+**Project:** ForestPilot  
+**Type:** Autonomous UAV Navigation and Exploration System  
+**Primary Environment:** Unknown 3D Forest  
+**Development Approach:** Simulation-first, hardware-independent architecture  
+**Status:** Initial development
+
+---
+
+# 1. PROJECT VISION
+
+ForestPilot is a modular autonomous navigation system for an unmanned aerial vehicle (UAV).
+
+The primary objective is to develop a drone capable of autonomously exploring previously unknown 3D environments, particularly dense forest environments.
+
+The drone must be able to:
+
+- Perceive its surroundings using multiple sensors.
+- Estimate its current position and orientation.
+- Build a 3D representation of its surroundings.
+- Distinguish between free, occupied and unknown space.
+- Detect obstacles such as trees, branches and other objects.
+- Identify unexplored areas.
+- Select exploration targets autonomously.
+- Calculate safe navigation paths.
+- Continuously update its navigation decisions.
+- Stop or enter a safe state when navigation confidence is insufficient.
+
+The system must eventually support both:
+
+1. Simulation using Gazebo and PX4 SITL.
+2. Physical UAV hardware using PX4 Autopilot and real sensors.
+
+The navigation core must remain independent of the simulation and physical hardware.
+
+**Important:** The system must never assume that unknown space is safe. Collision avoidance must account for sensor limitations, localization uncertainty, vehicle dimensions and motion constraints. No absolute collision-free guarantee should be claimed.
+
+---
+
+# 2. TECHNOLOGY STACK
+
+## Core technologies
+
+- Ubuntu 24.04 LTS
+- ROS 2 Jazzy
+- Gazebo Harmonic
+- PX4 Autopilot
+- PX4 SITL
+- Python 3
+- C++
+- OpenCV
+- Point Cloud Library (PCL)
+
+## Navigation and robotics
+
+- ROS 2 nodes, topics, services and actions
+- TF2 coordinate transformations
+- sensor_msgs
+- geometry_msgs
+- nav_msgs
+- robot_localization
+- OctoMap or another suitable 3D occupancy representation
+- A* pathfinding
+- Frontier-Based Exploration
+- RRT* as a possible future planner
+- SLAM integration as a future development stage
+
+## Visualization
+
+Initial:
+- RViz2
+- Gazebo visualization
+- ROS 2 topic monitoring
+
+Future:
+- Vue 3
+- TypeScript
+- Three.js
+- WebSocket or rosbridge-based integration
+
+## Development tools
+
+- Git
+- GitHub
+- CMake
+- colcon
+- pytest
+- GoogleTest
+- ROS 2 launch testing
+- Docker where appropriate
+
+Do not introduce unnecessary technologies without explaining their purpose.
+
+Verify compatibility between all selected software versions before implementation.
+
+---
+
+# 3. ARCHITECTURAL PRINCIPLES
+
+The following principles are mandatory.
+
+## 3.1 Modular architecture
+
+Each major responsibility must be implemented as an independent ROS 2 package.
+
+Avoid creating one large monolithic node.
+
+## 3.2 Hardware independence
+
+The navigation system must not directly depend on Gazebo-specific APIs or PX4-specific message types.
+
+Use abstract interfaces and adapters.
+
+The navigation core should receive normalized sensor and state data and produce normalized navigation requests.
+
+## 3.3 Simulation and hardware parity
+
+The same navigation algorithms must be usable in simulation and on real hardware.
+
+Only sensor adapters, vehicle adapters and configuration should differ.
+
+## 3.4 Safety-first design
+
+Safety mechanisms must be independent of AI models and web interfaces.
+
+The system must be able to:
+- Stop navigation.
+- Reject invalid trajectories.
+- Detect stale sensor data.
+- Detect invalid localization.
+- React to missing communication.
+- Request an appropriate safe vehicle state.
+
+The final flight response must remain subject to PX4 safety mechanisms.
+
+## 3.5 Testability
+
+Every algorithm should be testable independently of Gazebo and physical hardware whenever possible.
+
+Use deterministic test inputs.
+
+## 3.6 Documentation
+
+Every significant architectural decision must be documented.
+
+Use Architecture Decision Records (ADR).
+
+## 3.7 No fake functionality
+
+Do not create placeholder implementations that pretend to provide real navigation, mapping, sensor processing or safety.
+
+Clearly distinguish implemented, simulated, mocked and planned functionality.
+
+---
+
+# 4. REPOSITORY STRUCTURE
+
+Create and maintain the following project structure:
+
+ForestPilot/
+
+├── README.md
+├── TODO.md
+├── LICENSE
+├── .gitignore
+│
+├── docs/
+│   ├── architecture/
+│   │   ├── system-overview.md
+│   │   ├── ros2-packages.md
+│   │   ├── data-flow.md
+│   │   ├── coordinate-systems.md
+│   │   ├── simulation-vs-hardware.md
+│   │   └── safety-architecture.md
+│   │
+│   ├── decisions/
+│   │   ├── ADR-001-technology-stack.md
+│   │   ├── ADR-002-navigation-architecture.md
+│   │   └── ADR-003-mapping-approach.md
+│   │
+│   ├── testing/
+│   │   ├── testing-strategy.md
+│   │   └── simulation-scenarios.md
+│   │
+│   └── hardware/
+│       └── hardware-requirements.md
+│
+├── ros2_ws/
+│   └── src/
+│       ├── forestpilot_interfaces/
+│       ├── forestpilot_bringup/
+│       ├── forestpilot_sensors/
+│       ├── forestpilot_localization/
+│       ├── forestpilot_mapping/
+│       ├── forestpilot_exploration/
+│       ├── forestpilot_planning/
+│       ├── forestpilot_safety/
+│       ├── forestpilot_px4/
+│       └── forestpilot_simulation/
+│
+├── simulation/
+│   ├── worlds/
+│   ├── models/
+│   ├── configs/
+│   └── scenarios/
+│
+├── ground_station/
+│   └── frontend/
+│
+├── scripts/
+│
+└── tests/
+
+The structure may be adjusted when justified by architectural decisions.
+
+Do not create empty packages without a defined purpose.
+
+---
+
+# 5. PHASE 0 – PROJECT FOUNDATION
+
+## 5.1 Repository preparation
+
+- [ ] Create repository structure.
+- [ ] Create README.md.
+- [ ] Create TODO.md.
+- [ ] Create .gitignore for ROS 2, CMake, Python and build artifacts.
+- [ ] Add LICENSE.
+- [ ] Document supported operating system and dependencies.
+- [ ] Document build and execution commands.
+
+## 5.2 Architecture documentation
+
+- [ ] Create system architecture overview.
+- [ ] Create ROS 2 package dependency diagram.
+- [ ] Create data-flow diagram.
+- [ ] Document simulation and hardware separation.
+- [ ] Document coordinate conventions.
+- [ ] Document sensor interfaces.
+- [ ] Document vehicle interfaces.
+- [ ] Document safety architecture.
+- [ ] Create initial ADR documents.
+
+## 5.3 Development environment
+
+- [ ] Verify Ubuntu 24.04.
+- [ ] Install ROS 2 Jazzy.
+- [ ] Install Gazebo Harmonic.
+- [ ] Install PX4 dependencies.
+- [ ] Install development tools.
+- [ ] Verify colcon build.
+- [ ] Verify ROS 2 communication.
+- [ ] Verify Gazebo startup.
+- [ ] Verify PX4 SITL startup.
+- [ ] Document environment setup.
+
+Acceptance criteria:
+
+The development environment must be reproducible from documented instructions.
+
+Do not proceed to complex navigation implementation until the basic environment works.
+
+---
+
+# 6. PHASE 1 – ROS 2 CORE
+
+## 6.1 Workspace
+
+- [ ] Create ROS 2 workspace.
+- [ ] Configure colcon.
+- [ ] Configure package naming conventions.
+- [ ] Configure Python and C++ package support.
+- [ ] Establish common logging conventions.
+- [ ] Establish parameter configuration conventions.
+
+## 6.2 ROS 2 packages
+
+Create the following packages with clearly defined responsibilities:
+
+### forestpilot_interfaces
+
+- [ ] Define shared custom messages only where necessary.
+- [ ] Define navigation status messages.
+- [ ] Define exploration target messages.
+- [ ] Define safety status messages.
+- [ ] Define mission status messages.
+- [ ] Document all interfaces.
+
+Reuse standard ROS messages whenever possible.
+
+### forestpilot_bringup
+
+- [ ] Create system launch files.
+- [ ] Support simulation configuration.
+- [ ] Support hardware configuration.
+- [ ] Load configuration files.
+- [ ] Validate required parameters.
+- [ ] Provide clear startup diagnostics.
+
+### forestpilot_sensors
+
+- [ ] Define normalized sensor interfaces.
+- [ ] Validate incoming sensor timestamps.
+- [ ] Detect missing sensor messages.
+- [ ] Detect invalid measurements.
+- [ ] Implement sensor status reporting.
+
+### forestpilot_localization
+
+- [ ] Define normalized pose interface.
+- [ ] Define odometry interface.
+- [ ] Integrate simulated localization initially.
+- [ ] Prepare future SLAM integration.
+- [ ] Monitor localization validity.
+
+### forestpilot_mapping
+
+- [ ] Define occupancy map interface.
+- [ ] Define mapping configuration.
+- [ ] Prepare 3D mapping architecture.
+
+### forestpilot_exploration
+
+- [ ] Define exploration target interface.
+- [ ] Define exploration state machine.
+- [ ] Prepare frontier exploration architecture.
+
+### forestpilot_planning
+
+- [ ] Define global path interface.
+- [ ] Define local trajectory interface.
+- [ ] Define collision-checking interface.
+
+### forestpilot_safety
+
+- [ ] Define system safety states.
+- [ ] Define safety event messages.
+- [ ] Implement sensor timeout monitoring.
+- [ ] Implement localization validity monitoring.
+- [ ] Implement navigation permission checks.
+
+### forestpilot_px4
+
+- [ ] Create PX4 communication adapter.
+- [ ] Document PX4 interface boundaries.
+- [ ] Prepare vehicle state translation.
+- [ ] Prepare trajectory command translation.
+- [ ] Keep all PX4-specific functionality outside the navigation core.
+
+### forestpilot_simulation
+
+- [ ] Create Gazebo integration.
+- [ ] Create simulation launch files.
+- [ ] Define simulated vehicle configuration.
+- [ ] Define sensor simulation configuration.
+- [ ] Define environment configuration.
+
+Acceptance criteria:
+
+All packages must build successfully.
+
+Basic nodes must be launchable and their interfaces must be discoverable through ROS 2 CLI.
+
+---
+
+# 7. PHASE 2 – DRONE SIMULATION
+
+## 7.1 PX4 SITL
+
+- [ ] Integrate PX4 SITL.
+- [ ] Verify vehicle startup.
+- [ ] Verify telemetry communication.
+- [ ] Verify ROS 2 PX4 bridge.
+- [ ] Verify vehicle state reporting.
+- [ ] Verify simulation shutdown and restart.
+
+Use the official PX4 ROS 2 integration and documented communication interfaces.
+
+## 7.2 Gazebo environment
+
+- [ ] Create initial forest world.
+- [ ] Add ground plane.
+- [ ] Add trees.
+- [ ] Add tree trunks with different diameters.
+- [ ] Add branches at different heights.
+- [ ] Add smaller obstacles.
+- [ ] Add irregular spacing between trees.
+- [ ] Add narrow passages.
+- [ ] Add open areas.
+- [ ] Add different forest densities.
+
+## 7.3 Simulated drone
+
+- [ ] Configure quadcopter model.
+- [ ] Configure vehicle dimensions.
+- [ ] Configure physics.
+- [ ] Configure camera.
+- [ ] Configure depth sensor.
+- [ ] Configure IMU.
+- [ ] Configure simulated odometry.
+- [ ] Verify sensor topics.
+- [ ] Verify coordinate frames.
+
+## 7.4 Simulation scenarios
+
+Create repeatable scenarios:
+
+- [ ] Open forest.
+- [ ] Medium-density forest.
+- [ ] Dense forest.
+- [ ] Narrow passage.
+- [ ] Isolated tree.
+- [ ] Multiple closely spaced trees.
+- [ ] Complex obstacle arrangement.
+
+Acceptance criteria:
+
+A simulated vehicle must start reliably in the Gazebo environment and publish valid sensor data.
+
+No autonomous navigation is required yet.
+
+---
+
+# 8. PHASE 3 – SENSOR PROCESSING
+
+## 8.1 Camera processing
+
+- [ ] Subscribe to RGB images.
+- [ ] Subscribe to depth images.
+- [ ] Validate image dimensions.
+- [ ] Validate timestamps.
+- [ ] Handle missing frames.
+- [ ] Handle invalid depth measurements.
+- [ ] Convert valid depth measurements into spatial data.
+
+## 8.2 LiDAR processing
+
+- [ ] Define point cloud input.
+- [ ] Validate point cloud data.
+- [ ] Remove invalid points.
+- [ ] Apply configurable filtering.
+- [ ] Transform point clouds into a common coordinate frame.
+- [ ] Prepare point cloud data for mapping.
+
+## 8.3 Sensor fusion preparation
+
+- [ ] Define timestamp synchronization.
+- [ ] Define coordinate transformations.
+- [ ] Document sensor frame conventions.
+- [ ] Prepare camera and IMU synchronization.
+- [ ] Prepare future LiDAR and IMU integration.
+
+Acceptance criteria:
+
+The system must correctly receive, validate and publish normalized sensor data.
+
+---
+
+# 9. PHASE 4 – LOCALIZATION
+
+The initial implementation should use simulated ground-truth odometry for algorithm development.
+
+Do not confuse ground-truth simulation data with a real-world localization solution.
+
+## 9.1 Initial localization
+
+- [ ] Subscribe to simulated odometry.
+- [ ] Publish normalized vehicle pose.
+- [ ] Publish vehicle orientation.
+- [ ] Track localization timestamps.
+- [ ] Detect stale localization.
+- [ ] Validate coordinate frames.
+- [ ] Visualize vehicle pose in RViz2.
+
+## 9.2 Future localization
+
+Prepare integration points for:
+
+- [ ] Visual Odometry.
+- [ ] Visual-Inertial Odometry.
+- [ ] LiDAR-Inertial Odometry.
+- [ ] SLAM.
+- [ ] robot_localization.
+
+Evaluate ORB-SLAM3, RTAB-Map and FAST-LIO2 before selecting an implementation.
+
+Acceptance criteria:
+
+The localization module must provide a consistent vehicle pose and explicit validity information.
+
+---
+
+# 10. PHASE 5 – 3D ENVIRONMENT MAPPING
+
+This is one of the central components of ForestPilot.
+
+## 10.1 Occupancy representation
+
+- [ ] Select an initial 3D occupancy representation.
+- [ ] Document the selection.
+- [ ] Define voxel resolution.
+- [ ] Define map boundaries.
+- [ ] Define map coordinate frame.
+- [ ] Implement occupied space representation.
+- [ ] Implement free space representation.
+- [ ] Implement unknown space representation.
+- [ ] Implement map updates.
+- [ ] Implement configurable map parameters.
+
+## 10.2 Depth-to-map conversion
+
+- [ ] Convert depth data into 3D points.
+- [ ] Transform points into the map frame.
+- [ ] Integrate valid observations.
+- [ ] Update occupied voxels.
+- [ ] Update observed free space.
+- [ ] Preserve unknown space where no observation exists.
+- [ ] Handle invalid depth measurements.
+- [ ] Prevent invalid sensor data from clearing occupied space.
+
+## 10.3 Mapping performance
+
+- [ ] Measure map update time.
+- [ ] Measure memory consumption.
+- [ ] Measure point cloud processing time.
+- [ ] Implement configurable map resolution.
+- [ ] Evaluate map update frequency.
+
+## 10.4 Visualization
+
+- [ ] Visualize occupancy map in RViz2.
+- [ ] Visualize point cloud.
+- [ ] Visualize vehicle position.
+- [ ] Visualize coordinate frames.
+- [ ] Visualize observed and unknown areas.
+
+Acceptance criteria:
+
+The system must produce a consistent 3D occupancy representation from simulated sensor data.
+
+The map must not classify unobserved areas as free.
+
+---
+
+# 11. PHASE 6 – OBSTACLE DETECTION
+
+## 11.1 Obstacle representation
+
+- [ ] Extract obstacles from occupancy map.
+- [ ] Represent obstacle locations in 3D.
+- [ ] Account for drone dimensions.
+- [ ] Define configurable safety margins.
+- [ ] Prepare obstacle inflation.
+- [ ] Handle sensor uncertainty.
+
+## 11.2 Collision checking
+
+- [ ] Implement point collision checks.
+- [ ] Implement vehicle-volume collision checks.
+- [ ] Check candidate paths against occupied space.
+- [ ] Reject paths entering unknown space unless explicitly authorized by a separate exploration policy and verified sensing constraints.
+- [ ] Check trajectory clearance.
+- [ ] Provide collision-checking diagnostics.
+
+## 11.3 Dynamic obstacles
+
+Future development:
+
+- [ ] Detect moving objects.
+- [ ] Track object movement.
+- [ ] Estimate motion.
+- [ ] Predict short-term obstacle positions.
+- [ ] Evaluate trajectory conflicts.
+
+Acceptance criteria:
+
+A candidate trajectory intersecting known occupied space must be rejected.
+
+---
+
+# 12. PHASE 7 – FRONTIER-BASED EXPLORATION
+
+This module decides where the drone should explore next.
+
+## 12.1 Frontier detection
+
+- [ ] Identify free voxels adjacent to unknown voxels.
+- [ ] Group adjacent frontier voxels.
+- [ ] Remove invalid frontier candidates.
+- [ ] Remove unreachable candidates.
+- [ ] Calculate frontier positions.
+- [ ] Visualize frontier locations.
+
+## 12.2 Exploration target selection
+
+- [ ] Evaluate candidate frontiers.
+- [ ] Estimate travel distance.
+- [ ] Estimate expected information gain.
+- [ ] Account for localization confidence.
+- [ ] Account for available free space.
+- [ ] Account for sensor visibility.
+- [ ] Select an exploration target.
+- [ ] Reevaluate targets when the map changes.
+
+## 12.3 Exploration state machine
+
+Implement states:
+
+- IDLE
+- INITIALIZING
+- EXPLORING
+- TARGET_SELECTED
+- NAVIGATING
+- REPLANNING
+- PAUSED
+- COMPLETED
+- FAILED
+- ABORTED
+
+Document all valid state transitions.
+
+## 12.4 Exploration completion
+
+- [ ] Detect absence of valid frontiers.
+- [ ] Distinguish completed exploration from temporarily unavailable frontiers.
+- [ ] Detect exploration stagnation.
+- [ ] Detect unreachable exploration areas.
+- [ ] Produce mission summary.
+
+Acceptance criteria:
+
+The system must identify exploration frontiers and select reachable targets without assuming unknown space is safe.
+
+---
+
+# 13. PHASE 8 – PATH PLANNING
+
+## 13.1 Global planner
+
+Start with A* over a 3D occupancy representation.
+
+- [ ] Define 3D grid neighbors.
+- [ ] Implement 3D A*.
+- [ ] Define heuristic.
+- [ ] Define traversal cost.
+- [ ] Reject occupied cells.
+- [ ] Reject unobserved cells for ordinary transit.
+- [ ] Account for vehicle clearance.
+- [ ] Return a sequence of valid waypoints.
+- [ ] Implement planner tests.
+
+## 13.2 Local planner
+
+- [ ] Implement local planning region.
+- [ ] Generate candidate trajectories.
+- [ ] Evaluate collision clearance.
+- [ ] Evaluate movement constraints.
+- [ ] Account for vehicle velocity.
+- [ ] Account for acceleration limits.
+- [ ] Select a valid trajectory.
+- [ ] Replan when obstacles or localization change.
+
+## 13.3 Trajectory validation
+
+- [ ] Validate trajectory timestamps.
+- [ ] Validate velocity constraints.
+- [ ] Validate acceleration constraints.
+- [ ] Validate occupied-space clearance.
+- [ ] Validate sensor coverage and known-free-space requirements.
+- [ ] Reject invalid trajectories.
+- [ ] Publish planning diagnostics.
+
+Future evaluation:
+
+- RRT*
+- Sampling-based motion planning
+- Model Predictive Control
+- Other suitable trajectory optimization methods
+
+Acceptance criteria:
+
+The planner must return valid paths through known free space and reject paths that intersect occupied or insufficiently observed space.
+
+---
+
+# 14. PHASE 9 – SAFETY SUPERVISOR
+
+This module is independent of AI and exploration decisions.
+
+## 14.1 Safety conditions
+
+- [ ] Monitor sensor availability.
+- [ ] Monitor sensor freshness.
+- [ ] Monitor localization validity.
+- [ ] Monitor map validity.
+- [ ] Monitor planner status.
+- [ ] Monitor vehicle state.
+- [ ] Monitor trajectory validity.
+- [ ] Monitor communication health.
+- [ ] Monitor battery status when available.
+
+## 14.2 Safety states
+
+Implement:
+
+- NORMAL
+- DEGRADED
+- STOP_REQUESTED
+- EMERGENCY
+- RECOVERY_PENDING
+
+Document transitions and recovery conditions.
+
+## 14.3 Safety behavior
+
+- [ ] Reject invalid trajectory requests.
+- [ ] Reject stale commands.
+- [ ] Detect missing sensor data.
+- [ ] Detect invalid localization.
+- [ ] Prevent navigation when safety conditions are not satisfied.
+- [ ] Request the configured safe vehicle response.
+- [ ] Log safety events.
+- [ ] Test all failure scenarios.
+
+Do not assume that publishing zero velocity is universally equivalent to a safe response. Vehicle response must be defined and verified against the actual autopilot mode and flight conditions.
+
+Acceptance criteria:
+
+Safety conditions must be testable independently of the navigation planner.
+
+---
+
+# 15. PHASE 10 – PX4 INTEGRATION
+
+## 15.1 PX4 adapter
+
+- [ ] Integrate official PX4 ROS 2 communication.
+- [ ] Document PX4 message interfaces.
+- [ ] Translate vehicle telemetry.
+- [ ] Translate vehicle status.
+- [ ] Translate normalized navigation requests.
+- [ ] Validate coordinate transformations.
+- [ ] Validate command freshness.
+- [ ] Monitor PX4 connection.
+- [ ] Handle communication loss.
+
+## 15.2 Simulation integration
+
+- [ ] Connect navigation stack to PX4 SITL.
+- [ ] Verify telemetry.
+- [ ] Verify vehicle status.
+- [ ] Verify command interface.
+- [ ] Test controlled simulated movement.
+- [ ] Test loss of communication.
+- [ ] Test safety transitions.
+
+## 15.3 Hardware preparation
+
+- [ ] Document supported flight controllers.
+- [ ] Document companion computer requirements.
+- [ ] Document sensor interfaces.
+- [ ] Document power requirements.
+- [ ] Document mounting requirements.
+- [ ] Document hardware-specific calibration.
+- [ ] Document manual override requirements.
+
+Do not enable unrestricted real-world autonomous flight as part of this phase.
+
+---
+
+# 16. PHASE 11 – VISUALIZATION
+
+Initial visualization uses RViz2.
+
+## 16.1 RViz2
+
+- [ ] Display vehicle position.
+- [ ] Display vehicle orientation.
+- [ ] Display sensor point clouds.
+- [ ] Display occupancy map.
+- [ ] Display detected obstacles.
+- [ ] Display exploration frontiers.
+- [ ] Display exploration targets.
+- [ ] Display global paths.
+- [ ] Display local trajectories.
+- [ ] Display safety events.
+
+## 16.2 Future Ground Station
+
+Create a separate Vue 3 + TypeScript frontend.
+
+Planned pages:
+
+- Dashboard
+- Live 3D Map
+- Sensor Monitor
+- Navigation Monitor
+- Exploration Progress
+- Mission History
+- System Diagnostics
+
+The frontend must be observational initially.
+
+It must not bypass the ROS 2 safety layer or directly control PX4.
+
+Use a documented communication gateway between the frontend and ROS 2.
+
+---
+
+# 17. PHASE 12 – TESTING
+
+Testing is mandatory throughout development.
+
+## 17.1 Unit tests
+
+- [ ] Test occupancy map operations.
+- [ ] Test coordinate transformations.
+- [ ] Test frontier detection.
+- [ ] Test exploration target selection.
+- [ ] Test A*.
+- [ ] Test collision checking.
+- [ ] Test trajectory validation.
+- [ ] Test safety state transitions.
+
+## 17.2 Integration tests
+
+- [ ] Test sensor-to-mapping flow.
+- [ ] Test mapping-to-exploration flow.
+- [ ] Test exploration-to-planning flow.
+- [ ] Test planning-to-safety flow.
+- [ ] Test PX4 adapter.
+- [ ] Test complete ROS 2 launch.
+
+## 17.3 Simulation tests
+
+Test at least these environments:
+
+- [ ] Open environment.
+- [ ] Sparse forest.
+- [ ] Medium-density forest.
+- [ ] Dense forest.
+- [ ] Narrow passages.
+- [ ] Irregular obstacle placement.
+- [ ] Sensor dropout.
+- [ ] Invalid depth measurements.
+- [ ] Localization degradation.
+- [ ] Communication loss.
+
+## 17.4 Evaluation metrics
+
+Measure:
+
+- Collision count.
+- Minimum obstacle clearance.
+- Explored volume.
+- Exploration coverage.
+- Path length.
+- Planning latency.
+- Mapping latency.
+- Mission completion rate.
+- Localization error.
+- CPU and memory consumption.
+
+Save experiment configurations and results so different algorithm versions can be compared.
+
+---
+
+# 18. PHASE 13 – PERFORMANCE AND OPTIMIZATION
+
+- [ ] Measure ROS 2 node execution times.
+- [ ] Measure sensor processing latency.
+- [ ] Measure mapping update latency.
+- [ ] Measure planning latency.
+- [ ] Profile CPU usage.
+- [ ] Profile memory usage.
+- [ ] Evaluate C++ optimization for computational bottlenecks.
+- [ ] Evaluate sensor resolution trade-offs.
+- [ ] Evaluate map resolution trade-offs.
+- [ ] Test performance under dense forest conditions.
+
+Do not optimize prematurely.
+
+First establish correctness and reproducibility.
+
+---
+
+# 19. PHASE 14 – HARDWARE TRANSITION
+
+Only after sufficient simulation testing.
+
+## 19.1 Hardware design
+
+- [ ] Select compatible flight controller.
+- [ ] Select companion computer.
+- [ ] Select camera.
+- [ ] Evaluate LiDAR requirements.
+- [ ] Evaluate IMU requirements.
+- [ ] Evaluate power consumption.
+- [ ] Evaluate total vehicle weight.
+- [ ] Evaluate available flight time.
+- [ ] Document hardware architecture.
+
+## 19.2 Hardware-in-the-loop
+
+- [ ] Prepare HIL test architecture.
+- [ ] Validate communication.
+- [ ] Validate sensor interfaces.
+- [ ] Validate coordinate transformations.
+- [ ] Validate safety behavior.
+- [ ] Verify manual override.
+
+## 19.3 Physical testing
+
+- [ ] Begin with restrained or otherwise appropriately controlled hardware tests.
+- [ ] Validate sensors independently.
+- [ ] Validate localization in a controlled environment.
+- [ ] Validate obstacle perception.
+- [ ] Validate safety supervisor.
+- [ ] Validate manual takeover.
+- [ ] Perform supervised flight testing only in a suitable legal test environment.
+- [ ] Progressively expand test scenarios after documented safety reviews.
+
+Never treat successful Gazebo simulation as proof of real-world collision avoidance.
+
+---
+
+# 20. PHASE 15 – DOCUMENTATION AND OPEN SOURCE PRESENTATION
+
+- [ ] Create professional README.
+- [ ] Add architecture diagrams.
+- [ ] Add ROS 2 package documentation.
+- [ ] Add setup instructions.
+- [ ] Add simulation instructions.
+- [ ] Add test instructions.
+- [ ] Add example screenshots.
+- [ ] Record demonstration videos.
+- [ ] Document known limitations.
+- [ ] Document tested software versions.
+- [ ] Document future development.
+- [ ] Maintain changelog.
+- [ ] Maintain GitHub issues and milestones.
+
+The repository should be understandable to an external developer without requiring access to private conversations or undocumented configuration.
+
+---
+
+# 21. DEFINITION OF DONE
+
+A task is complete only when:
+
+1. The implementation exists.
+2. The implementation follows the architecture.
+3. Relevant tests exist.
+4. Tests pass.
+5. Documentation is updated.
+6. No fake functionality is presented as complete.
+7. Dependencies are documented.
+8. The implementation has been reviewed for safety where relevant.
+
+Do not mark an entire phase complete merely because its files have been generated.
+
+---
+
+# 22. MVP RELEASE CRITERIA – FORESTPILOT 0.1
+
+The first public MVP is considered complete when:
+
+- A simulated quadcopter runs in Gazebo.
+- PX4 SITL communicates with ROS 2.
+- Simulated sensors publish valid data.
+- The system receives vehicle pose and sensor measurements.
+- A 3D occupancy map is generated.
+- Free, occupied and unknown space are distinguished.
+- Exploration frontiers are detected.
+- An exploration target is selected.
+- A valid path is calculated through known free space.
+- Invalid trajectories are rejected.
+- Safety conditions are monitored.
+- RViz2 visualizes the complete navigation process.
+- Automated tests cover the principal algorithms.
+- The entire simulation can be started using documented launch commands.
+
+The MVP must demonstrate autonomous exploration in simulation.
+
+It does not need to demonstrate real-world autonomous forest flight.
+
+---
+
+# 23. CODEX WORKING INSTRUCTIONS
+
+Follow these rules during every development session:
+
+1. Read TODO.md before starting work.
+2. Read relevant architecture documentation.
+3. Identify the smallest logically complete task.
+4. Inspect existing code before modifying anything.
+5. Never overwrite working functionality without understanding its purpose.
+6. Implement only the requested task and necessary dependencies.
+7. Do not silently introduce new technologies.
+8. Verify library and ROS 2 API compatibility.
+9. Add tests for new functionality.
+10. Run relevant builds and tests.
+11. Update TODO.md after completing a task.
+12. Update documentation when architecture changes.
+13. Report unresolved problems honestly.
+14. Never claim that a simulation or physical test succeeded unless it was actually executed.
+15. Do not implement unrestricted real-world flight capabilities without explicit review.
+
+## Required response after each task
+
+Provide:
+
+- What was implemented.
+- Which files were created or modified.
+- Architectural decisions.
+- Build results.
+- Test results.
+- Known limitations.
+- Recommended next task.
+
+## Current development priority
+
+Start with PHASE 0 only.
+
+Do not implement the complete project in one operation.
+
+First inspect the repository, verify the available development environment and prepare the initial architecture documentation.
+
+After PHASE 0, stop and report the results before proceeding to PHASE 1.
