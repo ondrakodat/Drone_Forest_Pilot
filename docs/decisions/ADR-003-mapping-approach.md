@@ -25,8 +25,9 @@ resolution. Vehicle clearance is evaluated separately in a later phase.
 Publish a coherent map revision at each accepted acquisition. A backwards
 ROS clock jump clears the grid and publishes an empty revision, stamped at
 the new clock time. Consumers use the acquisition stamp and revision to
-reject expired or superseded maps. Each process starts a new revision
-sequence on startup.
+reject expired or superseded maps. Revisions use an increasing wall-time
+identity so that repeated observations and ordinary mapper restarts receive
+distinct identifiers. [Clearance design](ADR-005-swept-voxel-clearance.md)
 
 ## Alternatives and follow-up
 

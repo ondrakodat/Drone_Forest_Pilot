@@ -583,21 +583,21 @@ occupancy view. [Verification record](docs/development-environment.md#phase-5-ve
 
 ## 11.1 Obstacle representation
 
-- [ ] Extract obstacles from occupancy map.
-- [ ] Represent obstacle locations in 3D.
-- [ ] Account for drone dimensions.
-- [ ] Define configurable safety margins.
-- [ ] Prepare obstacle inflation.
-- [ ] Handle sensor uncertainty.
+- [x] Extract obstacles from occupancy map.
+- [x] Represent obstacle locations in 3D.
+- [x] Account for drone dimensions.
+- [x] Define configurable safety margins.
+- [x] Prepare obstacle inflation.
+- [x] Handle sensor uncertainty.
 
 ## 11.2 Collision checking
 
-- [ ] Implement point collision checks.
-- [ ] Implement vehicle-volume collision checks.
-- [ ] Check candidate paths against occupied space.
-- [ ] Reject paths entering unknown space unless explicitly authorized by a separate exploration policy and verified sensing constraints.
-- [ ] Check trajectory clearance.
-- [ ] Provide collision-checking diagnostics.
+- [x] Implement point collision checks.
+- [x] Implement vehicle-volume collision checks.
+- [x] Check candidate paths against occupied space.
+- [x] Reject paths entering unknown space unless explicitly authorized by a separate exploration policy and verified sensing constraints.
+- [x] Check trajectory clearance.
+- [x] Provide collision-checking diagnostics.
 
 ## 11.3 Dynamic obstacles
 
@@ -612,6 +612,11 @@ Future development:
 Acceptance criteria:
 
 A candidate trajectory intersecting known occupied space must be rejected.
+
+Static clearance acceptance passed. The service rejected paths through
+occupied voxels in three Gazebo forests. The controlled ROS check also
+verified known-free, unknown and boundary outcomes and map expiry.
+[Verification record](docs/development-environment.md#phase-6-static-clearance-verification)
 
 ---
 

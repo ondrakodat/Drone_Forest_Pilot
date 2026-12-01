@@ -227,3 +227,21 @@ RViz drew the occupied and free voxels, depth points, coordinate frames,
 vehicle pose and the horizontal slice. The optional slice rendered in the
 software OpenGL environment with a GLSL sampler warning.
 [Reproduce the mapping benchmark and view](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Phase 6 static clearance verification
+
+On 2026-12-01, all 11 ROS 2 Jazzy packages built and 31 tests passed in
+Docker Desktop Linux containers. The live clearance probe rejected a path
+through a mapped obstacle in the medium, isolated-tree and dense forests.
+Each response matched the requested live map revision. The map probe also
+verified that revisions continued advancing with the new identifiers.
+
+| Check | Result |
+| --- | --- |
+| Point and continuous volume | Unit tests covered a point, a stationary envelope, an obstacle between samples, tangency, diagonal separation, added uncertainty and map boundaries. |
+| Controlled ROS service | Returned `CLEAR` for an entirely observed free route and rejected an occupied centre path, footprint-only contact, unknown space and exterior space. Diagnostics reported the intersected voxel. Invalid frames and expired candidates were rejected. |
+| Map lifecycle | Rejected stale, malformed and superseded revisions. Repeating a revision during a paused simulation clock could not renew it. The service recovered on a valid new map after clock rewind. |
+
+The simulation verifies static geometry for the X500 envelope. Moving
+obstacles and stopping-distance checks remain future work.
+[Reproduce the clearance checks](../simulation/README.md#verify-trajectory-clearance)

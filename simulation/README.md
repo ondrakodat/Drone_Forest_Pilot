@@ -150,6 +150,29 @@ pose and frame axes. Enable **Depth returns** for the measured points or
 ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
 ```
 
+## Verify trajectory clearance
+
+The forest Compose stack enables `safety/check_clearance`. Its live check
+constructs a path through an occupied voxel in the current Gazebo map and
+verifies that the service returns `OCCUPIED` for that revision.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /clearance-checks/check-clearance.py live
+```
+
+For native bringup, pass `clearance:=true` to the core launch on the same
+ROS graph as the mapper. The service uses the candidate's map frame, map
+revision, times and ordered points. It reports the reason on
+`safety/clearance/diagnostics`. [Envelope and service contract](../docs/decisions/ADR-005-swept-voxel-clearance.md)
+
+Run the controlled check in an isolated ROS domain with the workspace sourced.
+Start the service and run the probe in separate terminals.
+
+```bash
+ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p use_sim_time:=true
+python3 scripts/phase6/check-clearance.py fixture
+```
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

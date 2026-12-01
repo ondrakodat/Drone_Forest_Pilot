@@ -42,9 +42,10 @@ a newly validated trajectory. A latched emergency also requires the defined
 reset procedure. All thresholds and response modes must be verified in
 simulation before they're used to authorize motion.
 
-The Phase 1 supervisor publishes `SafetyStatus` and transition events for
+The supervisor publishes `SafetyStatus` and transition events for
 configured input health. The separate permission predicate checks status
 freshness, candidate expiry and agreement between the clearance result,
-candidate and current map revision. It has no execution publisher. The
-independent provider of swept-volume clearance is tracked in the collision
-checking phase.
+candidate and current map revision. The independent `safety/check_clearance`
+service validates the entire padded sweep over straight segments using the
+latest fresh occupancy revision. The service publishes diagnostics and the
+geometric result. [Clearance design](../decisions/ADR-005-swept-voxel-clearance.md)

@@ -134,7 +134,11 @@ The global plan uses `nav_msgs/msg/Path` for the geometric route. A
 `TrajectoryCandidate` carries a candidate identity, occupancy revision,
 expiry and time-indexed poses, velocities and accelerations. The
 `CheckClearance` contract requests swept-volume checks. The planning package
-validates candidate structure and timing. Phase 6 provides collision checking.
+validates candidate structure and timing. `safety/check_clearance` checks the
+straight segments joining the samples against occupied, unknown and exterior
+space in the specified current map revision. Each response records its check
+time and publishes the reason on `safety/clearance/diagnostics`.
+[Sweep and freshness rules](../decisions/ADR-005-swept-voxel-clearance.md)
 
 ## Vehicle interface
 

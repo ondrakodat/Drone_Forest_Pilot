@@ -22,12 +22,13 @@ docker compose -f simulation/compose.yaml up -d
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /perception-checks/check-perception.py live
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /mapping-checks/check-mapping.py live
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /clearance-checks/check-clearance.py live
 docker compose -f simulation/compose.yaml down
 ```
 
-The checks confirm live PX4 telemetry, normalized sensor streams with IMU
-timing and an occupancy map generated from depth in the default medium-density
-forest. [Simulation guide](simulation/README.md)
+The checks confirm live PX4 telemetry, normalized sensor streams, a depth
+occupancy map and trajectory collision rejection in the default
+medium-density forest. [Simulation guide](simulation/README.md)
 
 The development guide covers native Ubuntu 24.04 setup and the ROS 2 test
 suite. [Development environment](docs/development-environment.md)
@@ -41,6 +42,7 @@ suite. [Development environment](docs/development-environment.md)
 | Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
 | Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
+| Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
 | Navigation interfaces | Defines exploration states, timed trajectories and clearance requests. |
 | PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
@@ -75,9 +77,9 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-Phases 0 through 5 are complete. Phase 6 uses the occupancy map for obstacle
-representation and vehicle-volume collision checks. Later milestones cover
-frontier selection and autonomous navigation in simulated forests.
+Phases 0 through 5 and the static clearance work in Phase 6 are complete.
+Phase 7 selects exploration frontiers in observed free space. Moving-obstacle
+tracking and autonomous navigation remain later milestones.
 [Development checklist](TODO.md)
 
 ## License
