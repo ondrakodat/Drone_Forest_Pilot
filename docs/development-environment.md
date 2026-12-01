@@ -36,7 +36,8 @@ The script verifies the installed versions, waits for PX4 to finish its
 startup script and independently queries the Gazebo world for `x500_0`.
 It prints the PX4 and Gazebo logs on failure. This startup check leaves the
 simulated vehicle disarmed and runs without a ground station or a DDS
-agent. PX4 telemetry over ROS 2 is a Phase 2 integration check.
+agent. The forest simulation runs the live DDS path and the ROS 2 sensor
+bridge. [Forest simulation commands](../simulation/README.md#px4-x500-in-a-forest)
 
 ## Ubuntu installation
 
@@ -150,5 +151,19 @@ received the supervisor's degraded status after input expiry.
 | Gazebo bridge | The headless world supplied simulation time, IMU and ground-truth odometry with `odom` and `base_link`. The supervisor reported healthy inputs. |
 | PX4 adapter | A typed `px4_msgs` v1.18.0 ROS publisher exercised status translation and timeout on the versioned topic. The X500 SITL boot passed separately. |
 
-Phase 2 will exercise telemetry from PX4 SITL through the Micro XRCE-DDS
-Agent and validate the simulated vehicle's sensor topics.
+## Phase 2 verification record
+
+The forest checks passed on 2026-12-01 in Linux containers on Docker Desktop
+29.9.3 for Windows. The run used ROS 2 Jazzy, Gazebo Sim 8.15.0, PX4 SITL
+1.18.0 and Micro XRCE-DDS Agent 2.4.3. All 11 ForestPilot packages built and
+all 14 workspace tests passed. [PX4 DDS version guidance](https://docs.px4.io/v1.18/en/middleware/uxrce_dds#version-selection)
+
+| Check | Result |
+| --- | --- |
+| Layout reproducibility | Generating each of the seven layouts twice yielded byte-identical SDF. All seven started with the X500 disarmed. |
+| Live PX4 telemetry | In all seven layouts, ROS received advancing `VehicleStatus` timestamps on `/fmu/out/vehicle_status_v4` and ForestPilot reported a connected, disarmed vehicle. |
+| Sensor publication | All layouts supplied the expected IMU and odometry frames, RGB, finite depth samples and both camera intrinsics with advancing timestamps. The core reported healthy IMU and localization inputs. |
+| Stop and restart | Stopping the SITL service in the medium forest expired vehicle status. Restarting it restored telemetry and sensor streams while the ROS service kept running. |
+
+PX4 reported the upstream SDFormat `gz_frame_id` warning and the absence of
+a ground-control connection during the disarmed run. [Reproduce the live checks](../simulation/README.md#verify-the-live-simulation-and-restart)

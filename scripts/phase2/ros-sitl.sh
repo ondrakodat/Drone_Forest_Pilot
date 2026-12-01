@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+source /opt/ros/jazzy/setup.bash
+source /opt/forestpilot-px4/local_setup.bash
+source /opt/forestpilot/install/local_setup.bash
+
+if (($# > 0)); then
+    exec "$@"
+fi
+
+bridge_config=$(mktemp --suffix=.yaml)
+pids=()
+cleanup() {
+    kill "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+    rm -f "$bridge_config"
+}
+trap cleanup EXIT
+trap 'exit 0' TERM INT
+
+world="/world/forest_${FOREST_SCENARIO}"
+model="$world/model/x500_depth_0/link"
+rgb="$model/camera_link/sensor/IMX214"
+cat > "$bridge_config" <<EOF
+- ros_topic_name: /clock
+  gz_topic_name: $world/clock
+  ros_type_name: rosgraph_msgs/msg/Clock
+  gz_type_name: gz.msgs.Clock
+  direction: GZ_TO_ROS
+  qos_profile: CLOCK
+- ros_topic_name: input/imu
+  gz_topic_name: $model/base_link/sensor/imu_sensor/imu
+  ros_type_name: sensor_msgs/msg/Imu
+  gz_type_name: gz.msgs.IMU
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: imu_link
+- ros_topic_name: input/odometry
+  gz_topic_name: /model/x500_depth_0/odometry
+  ros_type_name: nav_msgs/msg/Odometry
+  gz_type_name: gz.msgs.Odometry
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: input/camera/rgb/image_raw
+  gz_topic_name: $rgb/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true
+- ros_topic_name: input/camera/rgb/camera_info
+  gz_topic_name: $rgb/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true
+- ros_topic_name: input/camera/depth/image_raw
+  gz_topic_name: /depth_camera
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true
+- ros_topic_name: input/camera/depth/camera_info
+  gz_topic_name: /camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true
+EOF
+
+/opt/forestpilot-xrce/bin/MicroXRCEAgent udp4 -p 8888 &
+pids+=("$!")
+ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot &
+pids+=("$!")
+ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -p "config_file:=$bridge_config" &
+pids+=("$!")
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation &
+pids+=("$!")
+
+wait -n "${pids[@]}"

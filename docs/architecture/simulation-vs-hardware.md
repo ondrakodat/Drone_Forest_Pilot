@@ -19,6 +19,6 @@ failsafes and manual override tests. Maintain independent settings for
 simulation and hardware. See the [hardware requirements](../hardware/hardware-requirements.md)
 for the evidence needed before integration.
 
-The [Phase 1 simulation profile](../../simulation/README.md) runs a headless
-Gazebo sensor rig with IMU, simulation time and ground-truth odometry. The
-separate X500 SITL profile starts the upstream PX4 vehicle.
+The Phase 1 Gazebo rig exercises the core with IMU, simulation time and
+ground-truth odometry. The forest simulation uses the same ROS profile with
+live X500 sensor data and PX4 vehicle status. [Simulation profiles](../../simulation/README.md)

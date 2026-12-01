@@ -1,0 +1,34 @@
+name: forestpilot-sitl
+
+services:
+  ros:
+    image: forestpilot-phase2:local
+    init: true
+    network_mode: none
+    environment:
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_IP: 127.0.0.1
+      GZ_PARTITION: forestpilot
+      FOREST_SCENARIO: ${FOREST_SCENARIO:-medium}
+    volumes:
+      - ../scripts/phase2:/checks:ro
+    command: ["bash", "/checks/ros-sitl.sh"]
+
+  sitl:
+    image: px4io/px4-sitl-gazebo:v1.18.0
+    init: true
+    network_mode: service:ros
+    environment:
+      GZ_IP: 127.0.0.1
+      GZ_PARTITION: forestpilot
+      FOREST_SCENARIO: ${FOREST_SCENARIO:-medium}
+      PX4_SIM_MODEL: gz_x500_depth
+      PX4_GZ_MODEL_NAME: x500_depth_0
+      PX4_GZ_STANDALONE: "1"
+      XDG_DATA_HOME: /run/forestpilot
+    volumes:
+      - .:/simulation:ro
+      - ../scripts/phase2:/checks:ro
+    tmpfs:
+      - /run/forestpilot
+    entrypoint: ["bash", "/checks/gazebo-sitl.sh"]

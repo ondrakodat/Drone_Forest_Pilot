@@ -1,5 +1,60 @@
 # ForestPilot simulation
 
+## PX4 X500 in a forest
+
+Run these commands from the repository root with an amd64 Linux Docker
+engine. They build the Jazzy workspace and start the headless simulator,
+Micro XRCE-DDS Agent, Gazebo sensor bridge and ForestPilot monitors. The
+containers share a loopback interface and publish no host ports.
+
+```sh
+docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
+docker build --file scripts/phase2/Dockerfile --tag forestpilot-phase2:local .
+docker compose -f simulation/compose.yaml up -d
+```
+
+`medium` is the default forest. To choose another layout, set
+`FOREST_SCENARIO` before running `up -d`. In Bash, use
+`export FOREST_SCENARIO=dense`. In PowerShell, use
+`$env:FOREST_SCENARIO = 'dense'`. The scenario table lists the seven names
+and layouts. [Forest layouts](../docs/testing/simulation-scenarios.md#forest-layouts)
+
+The generated world supplies a 4 ms simulation step and loads the upstream
+`x500_depth` model and PX4 airframe 4002. The model defines its own collision,
+inertial and rotor geometry. Its opposite motor centres are about 0.492 m
+apart. The Oak-D Lite model supplies RGB and depth, and Gazebo publishes
+50 Hz ground-truth odometry relative to the spawn pose. [PX4 Gazebo models](https://docs.px4.io/v1.18/en/sim_gazebo_gz/index#running-the-simulation)
+
+| ROS 2 topic | Stream and frame |
+| --- | --- |
+| `/clock` | Gazebo simulation time |
+| `/forestpilot/input/imu` | X500 IMU in `imu_link`, aligned with `base_link` |
+| `/forestpilot/input/odometry` | Ground truth in `odom` with child `base_link` |
+| `/forestpilot/input/camera/rgb/image_raw` | 1920 × 1080 `rgb8` in the upstream `camera_link` |
+| `/forestpilot/input/camera/depth/image_raw` | 640 × 480 `32FC1` in the upstream `camera_link` |
+| `/forestpilot/input/camera/rgb/camera_info`, `/forestpilot/input/camera/depth/camera_info` | Intrinsics from the simulated cameras |
+| `/fmu/out/vehicle_status_v4` | PX4 `VehicleStatus` over the Micro XRCE-DDS Agent |
+| `/forestpilot/vehicle/state` | Normalized connection, arming, failsafe and mode state |
+
+The camera streams preserve the upstream Gazebo frame ID. Camera optical
+transforms and depth processing are covered by Phase 3.
+
+### Verify the live simulation and restart
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-sensors.py
+docker compose -f simulation/compose.yaml stop sitl
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py disconnected
+docker compose -f simulation/compose.yaml start sitl
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-sensors.py
+docker compose -f simulation/compose.yaml down
+```
+
+Use the same `exec` prefix to run `ros2 topic list -t` in the ROS container.
+Inspect startup failures with `docker compose -f simulation/compose.yaml logs`.
+
 ## ROS 2 core in Gazebo
 
 After building and sourcing the ROS 2 workspace, run the following in
@@ -20,7 +75,7 @@ ros2 topic list -t
 ros2 topic echo --once /forestpilot/safety/status forestpilot_interfaces/msg/SafetyStatus
 ```
 
-## PX4 X500 SITL
+## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream
 PX4 model in the default Gazebo world.
@@ -29,8 +84,7 @@ PX4 model in the default Gazebo world.
 docker run --rm -it --init --network none --env-file simulation/configs/x500.env --entrypoint px4-gazebo px4io/px4-sitl-gazebo:v1.18.0
 ```
 
-The [development guide](../docs/development-environment.md#gazebo-and-px4-sitl)
-has a bounded startup check for this model. Live telemetry between X500 SITL
-and the ROS 2 adapter is a Phase 2 integration check.
+The development guide has a bounded startup check for this model.
+[Standalone verification](../docs/development-environment.md#gazebo-and-px4-sitl)
 
 - [PX4 Gazebo models and runtime settings](https://docs.px4.io/v1.18/en/simulation/px4_sitl_prebuilt_packages#configuration)

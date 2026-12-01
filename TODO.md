@@ -382,57 +382,62 @@ See the [verification record](docs/development-environment.md#phase-1-verificati
 
 ## 7.1 PX4 SITL
 
-- [ ] Integrate PX4 SITL.
-- [ ] Verify vehicle startup.
-- [ ] Verify telemetry communication.
-- [ ] Verify ROS 2 PX4 bridge.
-- [ ] Verify vehicle state reporting.
-- [ ] Verify simulation shutdown and restart.
+- [x] Integrate PX4 SITL.
+- [x] Verify vehicle startup.
+- [x] Verify telemetry communication.
+- [x] Verify ROS 2 PX4 bridge.
+- [x] Verify vehicle state reporting.
+- [x] Verify simulation shutdown and restart.
 
 Use the official PX4 ROS 2 integration and documented communication interfaces.
 
 ## 7.2 Gazebo environment
 
-- [ ] Create initial forest world.
-- [ ] Add ground plane.
-- [ ] Add trees.
-- [ ] Add tree trunks with different diameters.
-- [ ] Add branches at different heights.
-- [ ] Add smaller obstacles.
-- [ ] Add irregular spacing between trees.
-- [ ] Add narrow passages.
-- [ ] Add open areas.
-- [ ] Add different forest densities.
+- [x] Create initial forest world.
+- [x] Add ground plane.
+- [x] Add trees.
+- [x] Add tree trunks with different diameters.
+- [x] Add branches at different heights.
+- [x] Add smaller obstacles.
+- [x] Add irregular spacing between trees.
+- [x] Add narrow passages.
+- [x] Add open areas.
+- [x] Add different forest densities.
 
 ## 7.3 Simulated drone
 
-- [ ] Configure quadcopter model.
-- [ ] Configure vehicle dimensions.
-- [ ] Configure physics.
-- [ ] Configure camera.
-- [ ] Configure depth sensor.
-- [ ] Configure IMU.
-- [ ] Configure simulated odometry.
-- [ ] Verify sensor topics.
-- [ ] Verify coordinate frames.
+- [x] Configure quadcopter model.
+- [x] Configure vehicle dimensions.
+- [x] Configure physics.
+- [x] Configure camera.
+- [x] Configure depth sensor.
+- [x] Configure IMU.
+- [x] Configure simulated odometry.
+- [x] Verify sensor topics.
+- [x] Verify coordinate frames.
 
 ## 7.4 Simulation scenarios
 
 Create repeatable scenarios:
 
-- [ ] Open forest.
-- [ ] Medium-density forest.
-- [ ] Dense forest.
-- [ ] Narrow passage.
-- [ ] Isolated tree.
-- [ ] Multiple closely spaced trees.
-- [ ] Complex obstacle arrangement.
+- [x] Open forest.
+- [x] Medium-density forest.
+- [x] Dense forest.
+- [x] Narrow passage.
+- [x] Isolated tree.
+- [x] Multiple closely spaced trees.
+- [x] Complex obstacle arrangement.
 
 Acceptance criteria:
 
 A simulated vehicle must start reliably in the Gazebo environment and publish valid sensor data.
 
 No autonomous navigation is required yet.
+
+Phase 2 acceptance passed. The disarmed X500 published valid sensor data and
+live PX4 status to ROS 2 in all seven worlds. Stopping and restarting SITL in
+the medium forest verified telemetry expiry, reconnection and sensor recovery.
+[Verification record](docs/development-environment.md#phase-2-verification-record)
 
 ---
 

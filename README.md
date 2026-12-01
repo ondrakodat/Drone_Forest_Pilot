@@ -17,39 +17,43 @@ with an amd64 Linux engine, including Docker Desktop in Linux container mode.
 
 ```sh
 docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
-docker run --rm --init --mount "type=bind,source=${PWD}/ros2_ws,target=/workspace,readonly" forestpilot-phase1:local
+docker build --file scripts/phase2/Dockerfile --tag forestpilot-phase2:local .
+docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-sensors.py
+docker compose -f simulation/compose.yaml down
 ```
 
-The first build downloads Gazebo and compiles the matching PX4 message
-definitions. The check then builds the ROS 2 workspace, runs its tests and
-verifies the live Gazebo bridge and PX4 status adapter. The recorded run built
-**11 packages** and passed **14 tests**. [Verification record](docs/development-environment.md#phase-1-verification-record)
+The checks confirm live PX4 telemetry and simulated RGB, depth, IMU and
+odometry. The default world is a medium-density forest. The simulation guide
+lists the other layouts and the restart check. [Simulation guide](simulation/README.md)
 
-For a native Ubuntu 24.04 setup or a headless X500 SITL run, see the
-[development guide](docs/development-environment.md) and
-[simulation commands](simulation/README.md).
+The development guide covers native Ubuntu 24.04 setup and the ROS 2 test
+suite. [Development environment](docs/development-environment.md)
 
 ## Current capabilities
 
-| Area | Phase 1 result |
+| Area | Implemented capability |
 | --- | --- |
 | Sensor and localization monitoring | Validates IMU and odometry frames, samples and timestamps. Reports invalid or stale input, including when simulation time pauses. |
-| Gazebo Harmonic | A stationary sensor rig supplies simulation time, IMU and ground-truth odometry to the ROS 2 core. |
+| Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, IMU and ground-truth odometry. |
 | Mapping and navigation | Defines a sparse 3D occupancy snapshot, exploration states and timed trajectory and clearance interfaces. |
-| PX4 SITL 1.18.0 | The X500 boots in Gazebo. A typed ROS 2 publisher exercises status translation and telemetry expiry in the read-only PX4 adapter. |
+| PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
 ## Architecture
 
-The diagram shows the sensor path exercised by the Phase 1 Gazebo check.
+The diagram shows the inputs verified in the headless forest simulation.
 
 ```mermaid
 flowchart TD
-    Gazebo["Gazebo sensor rig"] -->|"Simulation time, IMU and odometry"| Bridge["ROS–Gazebo bridge"]
+    Gazebo["X500 in Gazebo"] -->|"Simulation time, IMU, odometry and images"| Bridge["ROS–Gazebo bridge"]
     Bridge --> IMU["IMU monitor"]
     Bridge --> Odom["Localization monitor"]
     IMU -->|"Input health"| Safety["Safety supervisor"]
     Odom -->|"Input health"| Safety
     Safety --> Status["ROS 2 safety status and events"]
+    PX4["PX4 SITL"] -->|"Vehicle telemetry"| DDS["Micro XRCE-DDS Agent"]
+    DDS --> Adapter["PX4 telemetry adapter"]
 ```
 
 Navigation treats unobserved space as unknown. Future motion authorization
@@ -62,10 +66,10 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-Phases 0 and 1 are complete. Phase 2 connects the simulated X500 to ROS 2
-through Micro XRCE-DDS and validates the vehicle's sensor topics. Later
-milestones cover 3D mapping from observations, frontier selection and
-autonomous navigation in simulated forests. [Development checklist](TODO.md)
+Phases 0 through 2 are complete. Phase 3 validates and normalizes camera,
+depth and point-cloud inputs. Later milestones cover 3D mapping from
+observations, frontier selection and autonomous navigation in simulated forests.
+[Development checklist](TODO.md)
 
 ## License
 
