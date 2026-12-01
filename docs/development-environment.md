@@ -61,8 +61,7 @@ bash scripts/phase0/check-ros.sh
 
 ## Building ForestPilot packages
 
-Phase 0 has no ForestPilot runtime packages. Once those packages are
-available, use the commands below from the repository root on Ubuntu.
+Build the available ForestPilot packages from the repository root on Ubuntu.
 Initialize rosdep once on a new installation using `sudo rosdep init`.
 
 ```bash
@@ -70,13 +69,21 @@ source /opt/ros/jazzy/setup.bash
 cd ros2_ws
 rosdep update
 rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
-colcon build --symlink-install
+colcon build
 colcon test
 colcon test-result --verbose
 ```
 
 The [development checklist](../TODO.md) tracks when a ForestPilot launch
 becomes available.
+
+From the repository root on Windows or Linux, the following commands
+build and test the workspace in a clean Jazzy container.
+
+```sh
+docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
+docker run --rm --init --mount "type=bind,source=${PWD}/ros2_ws,target=/workspace,readonly" forestpilot-phase1:local
+```
 
 ## Phase 0 verification record
 

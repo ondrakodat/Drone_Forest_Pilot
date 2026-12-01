@@ -271,9 +271,9 @@ Do not proceed to complex navigation implementation until the basic environment 
 
 ## 6.1 Workspace
 
-- [ ] Create ROS 2 workspace.
-- [ ] Configure colcon.
-- [ ] Configure package naming conventions.
+- [x] Create ROS 2 workspace.
+- [x] Configure colcon.
+- [x] Configure package naming conventions.
 - [ ] Configure Python and C++ package support.
 - [ ] Establish common logging conventions.
 - [ ] Establish parameter configuration conventions.
@@ -284,12 +284,12 @@ Create the following packages with clearly defined responsibilities:
 
 ### forestpilot_interfaces
 
-- [ ] Define shared custom messages only where necessary.
-- [ ] Define navigation status messages.
-- [ ] Define exploration target messages.
-- [ ] Define safety status messages.
-- [ ] Define mission status messages.
-- [ ] Document all interfaces.
+- [x] Define shared custom messages only where necessary.
+- [x] Define navigation status messages.
+- [x] Define exploration target messages.
+- [x] Define safety status messages.
+- [x] Define mission status messages.
+- [x] Document all interfaces.
 
 Reuse standard ROS messages whenever possible.
 

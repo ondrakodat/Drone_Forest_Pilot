@@ -6,7 +6,7 @@ mapping, planning and safety independent of Gazebo and PX4. Space remains
 unknown until observed, and ordinary navigation may only use verified free
 space.
 
-The project is in Phase 0. See the [development checklist](TODO.md) for scope
+The project is in Phase 1. See the [development checklist](TODO.md) for scope
 and acceptance criteria.
 
 ## Design and verification

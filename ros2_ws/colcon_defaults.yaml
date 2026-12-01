@@ -1,0 +1,7 @@
+build:
+  base-paths: [src]
+  symlink-install: true
+test:
+  base-paths: [src]
+list:
+  base-paths: [src]

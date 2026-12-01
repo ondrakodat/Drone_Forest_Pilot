@@ -1,8 +1,8 @@
 # ROS 2 packages
 
-All packages below are planned. An arrow points from a dependent package to
-one of its dependencies. Standard ROS middleware and message packages are
-omitted from the diagram.
+This diagram includes planned packages. An arrow points from a dependent
+package to one of its dependencies. Standard ROS middleware and message
+packages are omitted from the diagram.
 
 ```mermaid
 flowchart TD
@@ -44,3 +44,5 @@ package. Python nodes can use `ament_python` and native nodes `ament_cmake`.
 Keep node configuration in profile-scoped ROS parameter files, validate
 required parameters at startup, and log changes in health and mission state
 with the node's logger. Throttle repeated warnings from persistent faults.
+
+See the [shared message definitions](ros2-interfaces.md).
