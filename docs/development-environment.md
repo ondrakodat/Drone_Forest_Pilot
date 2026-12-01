@@ -198,3 +198,32 @@ also passed.
 | RViz2 | RViz2 14.1.24 rendered the live position arrow and frame axes in `odom` using a virtual display. The display reported `Global Status: Ok`. The desktop launch recipe also received pose from the standalone sensor rig. |
 
 [Reproduce the localization and RViz checks](../simulation/README.md#view-localization-in-rviz2)
+
+## Phase 5 verification record
+
+On 2026-12-01, all 11 ROS 2 Jazzy packages built and 26 tests passed in
+Docker Desktop Linux containers. The mapper produced occupied voxels at
+known trunks in the medium, isolated-tree and dense forests. The live
+snapshots kept unobserved cells unknown. Injected invalid depth, missing
+acquisition-time TF and invalid localization left the last map unchanged.
+Clock rewind published an empty revision and subsequent scans populated the
+new epoch. Pending scans from before a localization fault were discarded.
+
+The headless medium-forest probe measured 24 consecutive updates with 0.4 m
+voxels, a 0.25 s wall-time integration period and up to 384 free-space rays
+per scan. The recorded snapshot had 193 free, 511 occupied and 201,796
+unknown cells. The median input cloud contained 12,736 points.
+
+| Metric | Measurement |
+| --- | --- |
+| Cloud decode, depth filtering and transform | 4.232 ms median, 8.704 ms p95 |
+| Occupancy ray update | 21.074 ms median, 28.541 ms p95 |
+| Build and publish snapshot, markers and slice | 10.286 ms median, 18.608 ms p95 |
+| Update frequency seen by the probe | 3.50 per wall second and 13.01 per simulated second |
+| Mapper process memory | 80,336 KiB resident and 81,480 KiB peak at the end of the run |
+| Sparse voxel dictionary table | 36,952 bytes for the table allocation |
+
+RViz drew the occupied and free voxels, depth points, coordinate frames,
+vehicle pose and the horizontal slice. The optional slice rendered in the
+software OpenGL environment with a GLSL sampler warning.
+[Reproduce the mapping benchmark and view](../simulation/README.md#verify-and-view-the-3d-occupancy-map)

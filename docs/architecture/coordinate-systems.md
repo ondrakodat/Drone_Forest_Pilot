@@ -29,10 +29,10 @@ physical vehicle. [Simulated sensor topics](../../simulation/README.md#px4-x500-
 The simulated odometry origin is the vehicle's starting pose. The
 localization monitor uses each accepted odometry stamp for `odom → base_link`,
 so the sensor mounts can be resolved relative to `odom` at observation time.
-The simulation and RViz use `odom` as their fixed frame until there is a
-mapping or global localization source for `map → odom`. TF frame identifiers
-are unprefixed for one instance. A multi-instance configuration needs unique
-TF identifiers and consistent topic scoping.
+The simulation, local occupancy grid and RViz use `odom` as their fixed
+frame. A future globally referenced estimator may add `map → odom`.
+TF frame identifiers are unprefixed for one instance. A multi-instance
+configuration needs unique TF identifiers and consistent topic scoping.
 [Estimator transform ownership](../decisions/ADR-004-localization-sources.md)
 
 Convert world coordinates from ENU to PX4 north-east-down as

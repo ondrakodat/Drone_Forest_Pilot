@@ -21,12 +21,13 @@ docker build --file scripts/phase2/Dockerfile --tag forestpilot-phase2:local .
 docker compose -f simulation/compose.yaml up -d
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /checks/check-vehicle.py connected
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /perception-checks/check-perception.py live
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /mapping-checks/check-mapping.py live
 docker compose -f simulation/compose.yaml down
 ```
 
-The checks confirm live PX4 telemetry and normalized RGB, depth and LiDAR
-streams with IMU timing. The default world is a medium-density forest. The
-simulation guide lists the other layouts and the restart check. [Simulation guide](simulation/README.md)
+The checks confirm live PX4 telemetry, normalized sensor streams with IMU
+timing and an occupancy map generated from depth in the default medium-density
+forest. [Simulation guide](simulation/README.md)
 
 The development guide covers native Ubuntu 24.04 setup and the ROS 2 test
 suite. [Development environment](docs/development-environment.md)
@@ -39,7 +40,8 @@ suite. [Development environment](docs/development-environment.md)
 | Localization in RViz | Visualizes the accepted Gazebo pose and vehicle orientation with acquisition-stamped TF. The launch accepts a replaceable odometry source. |
 | Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
 | Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
-| Mapping and navigation | Defines a sparse 3D occupancy snapshot, exploration states and timed trajectory and clearance interfaces. |
+| 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
+| Navigation interfaces | Defines exploration states, timed trajectories and clearance requests. |
 | PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
 ## Architecture
@@ -53,6 +55,8 @@ flowchart TD
     Bridge --> Odom["Localization monitor"]
     Bridge --> Perception["Camera and LiDAR processors"]
     Perception --> Observations["Normalized images and XYZ clouds"]
+    Observations --> Mapping["3D occupancy mapper"]
+    Odom -->|"Acquisition-stamped TF and health"| Mapping
     IMU -->|"Input health"| Safety["Safety supervisor"]
     Odom -->|"Input health"| Safety
     Safety --> Status["ROS 2 safety status and events"]
@@ -71,9 +75,9 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-Phases 0 through 4 are complete. Phase 5 builds a 3D occupancy map from
-validated observations and pose. Later milestones cover frontier selection
-and autonomous navigation in simulated forests.
+Phases 0 through 5 are complete. Phase 6 uses the occupancy map for obstacle
+representation and vehicle-volume collision checks. Later milestones cover
+frontier selection and autonomous navigation in simulated forests.
 [Development checklist](TODO.md)
 
 ## License

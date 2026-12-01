@@ -528,49 +528,54 @@ This is one of the central components of ForestPilot.
 
 ## 10.1 Occupancy representation
 
-- [ ] Select an initial 3D occupancy representation.
-- [ ] Document the selection.
-- [ ] Define voxel resolution.
-- [ ] Define map boundaries.
-- [ ] Define map coordinate frame.
-- [ ] Implement occupied space representation.
-- [ ] Implement free space representation.
-- [ ] Implement unknown space representation.
-- [ ] Implement map updates.
-- [ ] Implement configurable map parameters.
+- [x] Select an initial 3D occupancy representation.
+- [x] Document the selection.
+- [x] Define voxel resolution.
+- [x] Define map boundaries.
+- [x] Define map coordinate frame.
+- [x] Implement occupied space representation.
+- [x] Implement free space representation.
+- [x] Implement unknown space representation.
+- [x] Implement map updates.
+- [x] Implement configurable map parameters.
 
 ## 10.2 Depth-to-map conversion
 
-- [ ] Convert depth data into 3D points.
-- [ ] Transform points into the map frame.
-- [ ] Integrate valid observations.
-- [ ] Update occupied voxels.
-- [ ] Update observed free space.
-- [ ] Preserve unknown space where no observation exists.
-- [ ] Handle invalid depth measurements.
-- [ ] Prevent invalid sensor data from clearing occupied space.
+- [x] Convert depth data into 3D points.
+- [x] Transform points into the map frame.
+- [x] Integrate valid observations.
+- [x] Update occupied voxels.
+- [x] Update observed free space.
+- [x] Preserve unknown space where no observation exists.
+- [x] Handle invalid depth measurements.
+- [x] Prevent invalid sensor data from clearing occupied space.
 
 ## 10.3 Mapping performance
 
-- [ ] Measure map update time.
-- [ ] Measure memory consumption.
-- [ ] Measure point cloud processing time.
-- [ ] Implement configurable map resolution.
-- [ ] Evaluate map update frequency.
+- [x] Measure map update time.
+- [x] Measure memory consumption.
+- [x] Measure point cloud processing time.
+- [x] Implement configurable map resolution.
+- [x] Evaluate map update frequency.
 
 ## 10.4 Visualization
 
-- [ ] Visualize occupancy map in RViz2.
-- [ ] Visualize point cloud.
-- [ ] Visualize vehicle position.
-- [ ] Visualize coordinate frames.
-- [ ] Visualize observed and unknown areas.
+- [x] Visualize occupancy map in RViz2.
+- [x] Visualize point cloud.
+- [x] Visualize vehicle position.
+- [x] Visualize coordinate frames.
+- [x] Visualize observed and unknown areas.
 
 Acceptance criteria:
 
 The system must produce a consistent 3D occupancy representation from simulated sensor data.
 
 The map must not classify unobserved areas as free.
+
+Phase 5 acceptance passed. Calibrated Gazebo depth produced revisioned maps
+with occupied endpoints, observed free space and unknown in-bounds cells.
+The mapping probe exercised faults and clock reset, and RViz rendered the
+occupancy view. [Verification record](docs/development-environment.md#phase-5-verification-record)
 
 ---
 

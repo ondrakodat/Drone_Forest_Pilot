@@ -106,10 +106,24 @@ consuming them in a fusion or mapping buffer.
 
 ## Mapping and planning interfaces
 
-Mapping exposes an `OccupancyGrid3D` with explicit origin, dimensions,
-resolution, frame, timestamp and revision. Sparse entries identify observed
-cells. The snapshot reader distinguishes unknown from out-of-bounds cells
-and rejects duplicates. Map construction from observations follows in Phase 5.
+The occupancy mapper consumes `sensors/depth/points` and
+`health/localization`. It integrates a fresh optical cloud only when the
+localization report is valid and TF2 resolves the camera in the map frame
+at the acquisition stamp. A bounded queue allows for small arrival-order
+differences. The mapper drops pending observations when localization loses
+validity and clears the map on a backwards ROS clock jump.
+
+| Topic | ROS type | Contract |
+| --- | --- | --- |
+| `mapping/occupancy` | `forestpilot_interfaces/msg/OccupancyGrid3D` | Coherent snapshot with origin, dimensions, resolution, frame, stamp and revision. Absent in-bounds cells are unknown. |
+| `mapping/markers` | `visualization_msgs/msg/MarkerArray` | Occupied and free voxel centres plus the map bounds. |
+| `mapping/slice` | `nav_msgs/msg/OccupancyGrid` | Horizontal slice with unknown `-1`, free `0` and occupied `100`. |
+| `mapping/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | Per-update point and voxel counts, dictionary table bytes and measured processing times. |
+
+The snapshot, markers and slice use reliable transient-local QoS. During
+an input outage their last update keeps its original stamp. A reset
+publishes an empty snapshot with a new revision to invalidate prior cells.
+[Occupancy update rules](../decisions/ADR-003-mapping-approach.md)
 
 An `ExplorationTarget` uses a stamped pose in the map frame and references
 the evaluated map revision. The exploration state machine requires a target

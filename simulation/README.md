@@ -124,6 +124,32 @@ Stop `sitl` while keeping the ROS service running and use the same check
 with `stale` to observe expiry. Start `sitl` again and rerun `live` to verify
 recovery. [Stop and restart commands](#verify-the-live-simulation-and-restart)
 
+## Verify and view the 3D occupancy map
+
+The forest Compose stack enables the mapper by default. Run the live check
+in its ROS container to inspect observed voxel counts, processing latency,
+update frequency and memory.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /mapping-checks/check-mapping.py live
+```
+
+The mapper defaults to 0.4 m voxels in `odom` over a 36 × 36 × 10 m volume.
+For native ROS bringup, pass `perception:=true mapping:=true` to the core
+launch when using a compatible depth source. Override the `occupancy_mapper`
+parameters in the selected ROS profile to change geometry or update rate.
+[Mapping frame and update rules](../docs/decisions/ADR-003-mapping-approach.md)
+
+On a desktop on the same ROS graph as the mapper, open RViz in mapping mode.
+The dedicated view shows 3D free and occupied voxels, map bounds, vehicle
+pose and frame axes. Enable **Depth returns** for the measured points or
+**Horizontal slice** to see unobserved (gray), free (white) and occupied
+(black) cells in the selected layer.
+
+```bash
+ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
+```
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream
