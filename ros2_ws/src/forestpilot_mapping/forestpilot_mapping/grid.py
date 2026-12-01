@@ -15,7 +15,7 @@ def ray_cells(start, end, size):
     delta = [target - origin for origin, target in zip(start, end)]
     if not any(delta):
         return
-    step = [(axis > 0) - (axis < 0) for axis in delta]
+    step = [int(axis > 0) - int(axis < 0) for axis in delta]
     advance = [abs(1 / axis) if axis else inf for axis in delta]
     crossing = [
         ((cell + (direction > 0)) - origin) / axis if direction else inf

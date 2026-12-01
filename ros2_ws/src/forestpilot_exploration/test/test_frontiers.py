@@ -1,0 +1,66 @@
+from itertools import product
+
+import pytest
+from forestpilot_interfaces.msg import OccupancyGrid3D, OccupancyVoxel
+from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.snapshot import CellState, OccupancySnapshot
+from forestpilot_safety.collision import swept_clearance
+
+from forestpilot_exploration.frontiers import SearchSettings, choose_observation, frontier_groups, gain_from
+
+
+def corridor(*, observed=False, wall=False):
+    msg = OccupancyGrid3D(resolution=1.0, size=(13, 13, 7), revision=7)
+    msg.header.frame_id = "odom"
+    msg.header.stamp.sec = 1
+    for x, y, z in product(range(13), range(13), range(7)):
+        inside = (1 <= y <= 5 or 7 <= y <= 11) and 1 <= z <= 5
+        if inside and x >= 8 and not observed:
+            continue
+        free = inside and 1 <= x <= 7 and (not wall or x != 5)
+        msg.voxels.append(OccupancyVoxel(
+            index=(x, y, z), state=OccupancyVoxel.FREE if free else OccupancyVoxel.OCCUPIED,
+        ))
+    return OccupancySnapshot(msg)
+
+
+def test_faces_group_3d_frontiers_and_exclude_map_exterior():
+    snapshot = corridor()
+    groups, faces = frontier_groups(snapshot, set(snapshot.indices(CellState.FREE)))
+    assert len(groups) == 2 and len(faces) == 50
+    assert len(groups[0].cells) == 25
+    assert groups[0].center == (7.5, 3.5, 3.5)
+    assert all(neighbor[0] == 8 for unknown in faces.values() for neighbor in unknown)
+
+
+def test_standoff_is_reachable_and_excludes_the_disconnected_frontier():
+    snapshot = corridor()
+    start = (2.5, 3.5, 3.5)
+    settings = SearchSettings(sensor_offset_m=(0., 0., 0.))
+    plan = choose_observation(snapshot, start, 0.74, settings)
+    goal = plan.observation
+    assert goal is not None and goal.cell[0] < 7 and goal.cell[1] < 6
+    assert plan.unavailable == 1 and not plan.completed
+    assert goal.gain > 0 and goal.distance_m == pytest.approx(len(goal.path) - 1)
+    assert goal.path[0] == start and goal.path[-1] == snapshot.center(goal.cell)
+    assert swept_clearance(snapshot, goal.path, 0.74, 20_000).code == CheckClearance.Response.CLEAR
+    alternative = choose_observation(snapshot, start, 0.74, settings, excluded={goal.cell})
+    assert alternative.observation and alternative.observation.cell != goal.cell
+
+
+def test_occlusion_and_sensor_range_can_make_frontiers_unavailable():
+    snapshot = corridor(wall=True)
+    start = (2.5, 3.5, 3.5)
+    free = set(snapshot.indices(CellState.FREE))
+    groups, faces = frontier_groups(snapshot, free)
+    settings = SearchSettings(sensor_offset_m=(0., 0., 0.))
+    assert gain_from(snapshot, free, faces, groups[0].cells, start, 0, settings) == 0
+    assert choose_observation(snapshot, start, 0.74, settings).observation is None
+    short_range = SearchSettings(sensor_range_m=0.1, sensor_offset_m=(0., 0., 0.))
+    assert choose_observation(corridor(), start, 0.74, short_range).observation is None
+
+
+def test_completion_requires_observation_of_the_full_bounded_grid():
+    assert choose_observation(corridor(observed=True), (2.5, 3.5, 3.5), 0.74, SearchSettings()).completed
+    abandoned = choose_observation(corridor(), (8.5, 3.5, 3.5), 0.74, SearchSettings())
+    assert not abandoned.completed and abandoned.observation is None and abandoned.unavailable == 2

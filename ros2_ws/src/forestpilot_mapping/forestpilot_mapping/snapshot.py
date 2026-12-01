@@ -73,6 +73,18 @@ class OccupancySnapshot(GridGeometry):
             return CellState.OUT_OF_BOUNDS
         return self._cells.get(index, CellState.UNKNOWN)
 
+    @property
+    def observed_count(self):
+        return len(self._cells)
+
+    def indices(self, state):
+        return (index for index, value in self._cells.items() if value == state)
+
+    def same_cells(self, other):
+        return (self.frame, self.origin, self.size, self.resolution, self._cells) == (
+            other.frame, other.origin, other.size, other.resolution, other._cells,
+        )
+
     def point_state(self, point):
         index = self.point_index((point.x, point.y, point.z))
         return CellState.OUT_OF_BOUNDS if index is None else self.cell_state(index)

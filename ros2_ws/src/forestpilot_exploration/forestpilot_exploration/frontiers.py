@@ -1,0 +1,215 @@
+"""Detect, group and rank reachable observation poses for occupancy frontiers."""
+
+from collections import deque
+from dataclasses import dataclass
+from functools import cache
+from heapq import nsmallest
+from itertools import product
+from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, sin
+
+from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.grid import ray_cells
+from forestpilot_mapping.snapshot import CellState
+from forestpilot_safety.collision import swept_clearance
+
+
+def neighbors(cell):
+    x, y, z = cell
+    return ((x - 1, y, z), (x + 1, y, z), (x, y - 1, z), (x, y + 1, z), (x, y, z - 1), (x, y, z + 1))
+
+
+@dataclass(frozen=True)
+class Frontier:
+    cells: tuple
+    center: tuple
+
+
+@dataclass(frozen=True)
+class Observation:
+    cell: tuple
+    aim: tuple
+    yaw: float
+    path: tuple
+    distance_m: float
+    gain: int
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    frontiers: tuple
+    observation: Observation | None = None
+    completed: bool = False
+    unavailable: int = 0
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class SearchSettings:
+    min_cluster_cells: int = 2
+    max_search_cells: int = 8000
+    max_groups: int = 64
+    max_viewpoints: int = 24
+    max_visibility_cells: int = 40
+    sensor_range_m: float = 8.0
+    horizontal_fov_rad: float = 1.274
+    vertical_fov_rad: float = 1.013
+    sensor_offset_m: tuple = (0.13233, 0.0, 0.26078)
+    max_voxel_checks: int = 200_000
+
+    def __post_init__(self):
+        if min(self.min_cluster_cells, self.max_search_cells, self.max_groups, self.max_viewpoints,
+               self.max_visibility_cells, self.max_voxel_checks) < 1:
+            raise ValueError("frontier search limits must be positive")
+        if not (isfinite(self.sensor_range_m) and self.sensor_range_m > 0
+                and 0 < self.horizontal_fov_rad < pi and 0 < self.vertical_fov_rad < pi):
+            raise ValueError("expected a finite positive visibility range and field of view below pi")
+        if len(self.sensor_offset_m) != 3 or not all(isfinite(value) for value in self.sensor_offset_m):
+            raise ValueError("sensor_offset_m must contain three finite coordinates")
+
+
+def frontier_groups(snapshot, free):
+    unknown_faces = {}
+    for cell in free:
+        adjacent = tuple(neighbor for neighbor in neighbors(cell) if snapshot.cell_state(neighbor) == CellState.UNKNOWN)
+        if adjacent:
+            unknown_faces[cell] = adjacent
+
+    ungrouped = set(unknown_faces)
+    groups = []
+    for seed in sorted(unknown_faces):
+        if seed not in ungrouped:
+            continue
+        ungrouped.remove(seed)
+        queue = deque([seed])
+        members = []
+        while queue:
+            cell = queue.popleft()
+            members.append(cell)
+            adjacent = ungrouped.intersection(neighbors(cell))
+            ungrouped.difference_update(adjacent)
+            queue.extend(sorted(adjacent))
+        center = tuple(sum(axis) / len(members) for axis in zip(*(snapshot.center(cell) for cell in members)))
+        groups.append(Frontier(tuple(sorted(members)), center))
+    return tuple(groups), unknown_faces
+
+
+def reachable_centers(snapshot, free, start, padding, settings):
+    start_cell = snapshot.point_index(start)
+    radius = floor(nextafter(padding / snapshot.resolution + 0.5, inf))
+
+    @cache
+    def fits(cell):
+        if cell not in free or any(i - radius < 0 or i + radius >= size for i, size in zip(cell, snapshot.size)):
+            return False
+        return all(index in free for index in product(*(range(i - radius, i + radius + 1) for i in cell)))
+
+    if start_cell is None or not fits(start_cell):
+        return {}, {}
+    start_center = snapshot.center(start_cell)
+    if swept_clearance(snapshot, (start, start_center), padding, settings.max_voxel_checks).code != CheckClearance.Response.CLEAR:
+        return {}, {}
+
+    parents = {start_cell: None}
+    distances = {start_cell: dist(start, start_center)}
+    queue = deque([start_cell])
+    while queue and len(parents) < settings.max_search_cells:
+        cell = queue.popleft()
+        for neighbor in neighbors(cell):
+            if neighbor in parents or not fits(neighbor):
+                continue
+            parents[neighbor] = cell
+            distances[neighbor] = distances[cell] + snapshot.resolution
+            queue.append(neighbor)
+            if len(parents) >= settings.max_search_cells:
+                break
+    return parents, distances
+
+
+def viewing_pose(station, target, settings):
+    yaw = atan2(target[1] - station[1], target[0] - station[0])
+    dx, dy, dz = settings.sensor_offset_m
+    sensor = (station[0] + cos(yaw) * dx - sin(yaw) * dy,
+              station[1] + sin(yaw) * dx + cos(yaw) * dy, station[2] + dz)
+    return yaw, sensor
+
+
+def in_view(sensor, yaw, target, settings):
+    dx, dy, dz = (end - origin for end, origin in zip(target, sensor))
+    forward = dx * cos(yaw) + dy * sin(yaw)
+    side = -dx * sin(yaw) + dy * cos(yaw)
+    return (forward > 0 and hypot(dx, dy, dz) <= settings.sensor_range_m
+            and abs(atan2(side, forward)) <= settings.horizontal_fov_rad / 2
+            and abs(atan2(dz, forward)) <= settings.vertical_fov_rad / 2)
+
+
+def gain_from(snapshot, free, faces, cells, sensor, yaw, settings):
+    if snapshot.point_index(sensor) not in free:
+        return 0
+    origin = snapshot.grid_point(sensor)
+    visible_unknown = set()
+    stride = (len(cells) + settings.max_visibility_cells - 1) // settings.max_visibility_cells
+    for cell in cells[::stride]:
+        target = snapshot.center(cell)
+        if not in_view(sensor, yaw, target, settings):
+            continue
+        if all(crossed in free for crossed in ray_cells(origin, snapshot.grid_point(target), snapshot.size)):
+            visible_unknown.update(neighbor for neighbor in faces[cell]
+                                   if in_view(sensor, yaw, snapshot.center(neighbor), settings))
+    return len(visible_unknown)
+
+
+def recover_path(snapshot, parents, start, goal):
+    reversed_path = []
+    cell = goal
+    while cell is not None:
+        reversed_path.append(snapshot.center(cell))
+        cell = parents[cell]
+    route = tuple(reversed(reversed_path))
+    return route if route[0] == start else (start,) + route
+
+
+def choose_observation(snapshot, start, padding, settings, excluded=()):
+    free = set(snapshot.indices(CellState.FREE))
+    groups, faces = frontier_groups(snapshot, free)
+    if not groups and snapshot.observed_count == prod(snapshot.size):
+        return SearchResult(groups, completed=True, detail="all voxels in the bounded map have been observed")
+
+    candidates = [group for group in groups if len(group.cells) >= settings.min_cluster_cells]
+    if not candidates:
+        return SearchResult(groups, unavailable=len(groups), detail="no qualified frontier while unknown space remains")
+    parents, distances = reachable_centers(snapshot, free, start, padding, settings)
+    if not parents:
+        return SearchResult(groups, unavailable=len(groups), detail="current vehicle envelope lacks an observed free connection")
+    candidates = nsmallest(settings.max_groups, candidates,
+                           key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
+
+    allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded}
+    ranked = []
+    viable_groups = set()
+    for group_index, group in enumerate(candidates):
+        def nearby():
+            for cell, station in allowed.items():
+                yaw, sensor = viewing_pose(station, group.center, settings)
+                if in_view(sensor, yaw, group.center, settings):
+                    yield distances[cell] + 0.25 * dist(sensor, group.center), cell, yaw, sensor
+
+        for _, cell, yaw, sensor in nsmallest(settings.max_viewpoints, nearby()):
+            gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
+            if gain:
+                travel = distances[cell]
+                ranked.append((-gain / (1 + travel), travel, cell, group_index, yaw, gain))
+
+    best = None
+    for _, travel, cell, index, yaw, gain in sorted(ranked):
+        if index in viable_groups:
+            continue
+        route = recover_path(snapshot, parents, start, cell)
+        if swept_clearance(snapshot, route, padding, settings.max_voxel_checks).code != CheckClearance.Response.CLEAR:
+            continue
+        viable_groups.add(index)
+        if best is None:
+            best = Observation(cell, candidates[index].center, yaw, route, travel, gain)
+
+    unavailable = len(groups) - len(viable_groups)
+    detail = "selected a verified observation pose" if best else "no reachable frontier viewpoint within the search limits"
+    return SearchResult(groups, observation=best, unavailable=unavailable, detail=detail)
