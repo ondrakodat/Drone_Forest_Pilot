@@ -22,6 +22,7 @@ PERCEPTION_NODES = (
 def launch_core(context):
     profile = LaunchConfiguration("profile").perform(context)
     namespace = LaunchConfiguration("namespace").perform(context)
+    odometry_topic = LaunchConfiguration("odometry_topic").perform(context)
     config_override = LaunchConfiguration("config").perform(context)
     default_config = Path(get_package_share_directory("forestpilot_bringup")) / "config"
     config = Path(config_override) if config_override else default_config / f"{profile}.yaml"
@@ -32,7 +33,7 @@ def launch_core(context):
         nodes += PERCEPTION_NODES
 
     return [
-        LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, parameters={config}"),
+        LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, odometry={odometry_topic}, parameters={config}"),
         *[
             Node(
                 package=package,
@@ -40,6 +41,7 @@ def launch_core(context):
                 name=executable,
                 namespace=namespace,
                 parameters=[str(config)],
+                remappings=[("input/odometry", odometry_topic)] if executable == "localization_monitor" else [],
                 output="screen",
             )
             for package, executable in nodes
@@ -51,6 +53,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("profile", default_value="simulation", choices=["simulation", "hardware"]),
         DeclareLaunchArgument("namespace", default_value="forestpilot"),
+        DeclareLaunchArgument("odometry_topic", default_value="input/odometry"),
         DeclareLaunchArgument("perception", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("config", default_value="", description="Override the ROS parameter profile"),
         OpaqueFunction(function=launch_core),

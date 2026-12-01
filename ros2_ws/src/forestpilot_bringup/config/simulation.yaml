@@ -27,6 +27,7 @@
   ros__parameters:
     odom_frame: odom
     base_frame: base_link
+    publish_tf: true
     max_age_sec: 0.5
     future_tolerance_sec: 0.05
     report_period_sec: 0.1

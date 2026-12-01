@@ -13,6 +13,7 @@ services:
     volumes:
       - ../scripts/phase2:/checks:ro
       - ../scripts/phase3:/perception-checks:ro
+      - ../scripts/phase4:/localization-checks:ro
     command: ["bash", "/checks/ros-sitl.sh"]
 
   sitl:

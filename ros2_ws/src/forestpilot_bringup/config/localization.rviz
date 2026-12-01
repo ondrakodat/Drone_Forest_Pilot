@@ -1,0 +1,67 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Odometry plane
+      Alpha: 0.4
+      Cell Size: 0.5
+      Color: 109; 130; 148
+      Plane: XY
+      Plane Cell Count: 16
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Name: Vehicle pose
+      Color: 248; 181; 74
+      Alpha: 1
+      Shape: Arrow
+      Shaft Length: 0.55
+      Shaft Radius: 0.035
+      Head Length: 0.17
+      Head Radius: 0.08
+      Covariance:
+        Value: false
+      Topic:
+        Value: localization/pose
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: Coordinate frames
+      Frame Timeout: 1
+      Marker Scale: 0.45
+      Show Arrows: true
+      Show Axes: true
+      Show Names: false
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 29; 38; 47
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 4.5
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Name: Current View
+      Pitch: 0.65
+      Target Frame: <Fixed Frame>
+      Yaw: 0.95
+Window Geometry:
+  Height: 740
+  Width: 1160
+  X: 0
+  Y: 0

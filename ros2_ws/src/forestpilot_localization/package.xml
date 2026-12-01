@@ -9,6 +9,7 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
   <exec_depend>forestpilot_health</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <export>
