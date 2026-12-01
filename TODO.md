@@ -228,7 +228,7 @@ Do not create empty packages without a defined purpose.
 - [x] Create .gitignore for ROS 2, CMake, Python and build artifacts.
 - [x] Add LICENSE.
 - [x] Document supported operating system and dependencies.
-- [ ] Document build and execution commands.
+- [x] Document build and execution commands.
 
 ## 5.2 Architecture documentation
 
@@ -246,14 +246,18 @@ Do not create empty packages without a defined purpose.
 
 - [x] Verify Ubuntu 24.04.
 - [x] Install ROS 2 Jazzy.
-- [ ] Install Gazebo Harmonic.
-- [ ] Install PX4 dependencies.
+- [x] Install Gazebo Harmonic.
+- [x] Install PX4 dependencies.
 - [x] Install development tools.
 - [x] Verify colcon build.
 - [x] Verify ROS 2 communication.
-- [ ] Verify Gazebo startup.
-- [ ] Verify PX4 SITL startup.
-- [ ] Document environment setup.
+- [x] Verify Gazebo startup.
+- [x] Verify PX4 SITL startup.
+- [x] Document environment setup.
+
+Phase 0 checks passed in separate Ubuntu 24.04 Linux containers for ROS 2
+Jazzy and PX4 SITL with Gazebo Harmonic. See the [development guide and
+verification record](docs/development-environment.md#phase-0-verification-record).
 
 Acceptance criteria:
 

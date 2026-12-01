@@ -22,6 +22,22 @@ C++ package with colcon, and receives a message from a separate ROS 2 process
 over Fast DDS. It prints the tool versions and exits with a nonzero status
 if a check fails.
 
+## Gazebo and PX4 SITL
+
+From the repository root, run the upstream PX4 Gazebo image in headless mode.
+The first run downloads the image and its packaged simulator dependencies.
+The check uses an isolated container with no external network or published ports.
+
+```sh
+docker run --rm --init --network none --mount "type=bind,source=${PWD}/scripts/phase0/check-sitl.sh,target=/check-sitl.sh,readonly" --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 /check-sitl.sh
+```
+
+The script verifies the installed versions, waits for PX4 to finish its
+startup script and independently queries the Gazebo world for `x500_0`.
+It prints the PX4 and Gazebo logs on failure. This startup check leaves the
+simulated vehicle disarmed and runs without a ground station or a DDS
+agent. PX4 telemetry over ROS 2 is a Phase 2 integration check.
+
 ## Ubuntu installation
 
 Use the upstream Jazzy installation instructions to configure the ROS apt
@@ -61,3 +77,18 @@ colcon test-result --verbose
 
 The [development checklist](../TODO.md) tracks when a ForestPilot launch
 becomes available.
+
+## Phase 0 verification record
+
+Both checks passed on 2026-12-01 in amd64 Linux containers on Docker Desktop
+29.9.3 for Windows.
+
+| Check | Tested versions | Result |
+| --- | --- | --- |
+| ROS and colcon | Ubuntu 24.04.5, ROS 2 Jazzy, ROS CLI 0.32.14, Fast DDS RMW 8.4.5, colcon core 0.21.3, Python 3.12.3, CMake 3.28.3, GCC 13.3.0 | Built and ran one disposable C++ package. A ROS 2 subscriber received `Hello World: 1` from the demo publisher. |
+| Gazebo and PX4 | Ubuntu 24.04.5, Gazebo Harmonic with Gazebo Sim 8.15.0, PX4 SITL 1.18.0 | PX4 startup completed and the Gazebo default world listed `x500_0`. The upstream model emitted SDFormat warnings about `gz_frame_id`. |
+
+Registry digests used for this run
+
+- ROS base image `sha256:5147d3ae250ce754afd399f6bfec15b33dd4e473ca357e30432a3182031bfad6`
+- PX4 Gazebo image `sha256:3b8c020d54dc23f508e90ba39566611a2606138aface2a6404991648382e1a52`
