@@ -223,10 +223,10 @@ Do not create empty packages without a defined purpose.
 ## 5.1 Repository preparation
 
 - [ ] Create repository structure.
-- [ ] Create README.md.
-- [ ] Create TODO.md.
-- [ ] Create .gitignore for ROS 2, CMake, Python and build artifacts.
-- [ ] Add LICENSE.
+- [x] Create README.md.
+- [x] Create TODO.md.
+- [x] Create .gitignore for ROS 2, CMake, Python and build artifacts.
+- [x] Add LICENSE.
 - [ ] Document supported operating system and dependencies.
 - [ ] Document build and execution commands.
 
