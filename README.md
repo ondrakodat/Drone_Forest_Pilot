@@ -43,6 +43,7 @@ suite. [Development environment](docs/development-environment.md)
 | Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
+| Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Navigation interfaces | Defines exploration states, timed trajectories and clearance requests. |
 | PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
@@ -77,9 +78,9 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-Phases 0 through 5 and the static clearance work in Phase 6 are complete.
-Phase 7 selects exploration frontiers in observed free space. Moving-obstacle
-tracking and autonomous navigation remain later milestones.
+The simulation baseline through Phase 7 is complete, including static
+clearance and frontier target selection. Phase 8 adds global planning and
+timed local trajectories. Moving-obstacle tracking remains a later milestone.
 [Development checklist](TODO.md)
 
 ## License

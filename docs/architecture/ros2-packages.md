@@ -22,6 +22,9 @@ flowchart TD
     planning --> health
     mapping --> interfaces
     exploration --> interfaces
+    exploration --> health
+    exploration --> mapping
+    exploration --> safety
     planning --> interfaces
     safety --> interfaces
     px4 --> interfaces

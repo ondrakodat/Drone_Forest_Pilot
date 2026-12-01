@@ -245,3 +245,18 @@ verified that revisions continued advancing with the new identifiers.
 The simulation verifies static geometry for the X500 envelope. Moving
 obstacles and stopping-distance checks remain future work.
 [Reproduce the clearance checks](../simulation/README.md#verify-trajectory-clearance)
+
+## Phase 7 exploration verification
+
+On 2026-12-01, all 11 ROS 2 Jazzy packages built and 35 tests passed in
+Docker Desktop Linux containers. The existing core, Gazebo bridges and
+PX4 adapter checks passed as well.
+
+| Check | Result |
+| --- | --- |
+| Frontier and route search | Known free-to-unknown faces formed two groups in the controlled corridor map. The selected pose had visible unknown neighbours and a preview accepted by the independent ROS clearance service. The separated group lacked a verified viewpoint. |
+| Mission lifecycle | Verified target-bound start and arrival feedback, replacement after a blocked report, target withdrawal after map changes, low-confidence pause, operator pause, clock rewind and recovery. Terminal results included a summary for completion, stagnation and abort. |
+| Live forest maps | In medium, isolated-tree and dense forests, the stationary vehicle's known-free map failed to cover a safe start connection. The service published no target and did not declare the map complete. |
+| RViz | The controlled corridor rendered both frontier centroids, the observation arrow and the preview route using the mapping view's frontier displays. |
+
+[Reproduce the exploration checks](../simulation/README.md#verify-frontier-exploration)

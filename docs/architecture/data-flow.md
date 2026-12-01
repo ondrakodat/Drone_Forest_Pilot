@@ -125,10 +125,13 @@ an input outage their last update keeps its original stamp. A reset
 publishes an empty snapshot with a new revision to invalidate prior cells.
 [Occupancy update rules](../decisions/ADR-003-mapping-approach.md)
 
-An `ExplorationTarget` uses a stamped pose in the map frame and references
-the evaluated map revision. The exploration state machine requires a target
-ID before navigation can begin and clears it on a pause or replan. Frontier
-detection and ranking plug into the `EXPLORING` and `REPLANNING` transitions.
+The exploration node groups free-to-unknown boundaries and publishes an
+envelope-safe observation pose on `exploration/target`. The preview path is
+published on `exploration/preview_path`, with markers on `exploration/frontiers`.
+`exploration/status` carries mission state, and `exploration/summary` records
+terminal statistics. A zero target ID withdraws the goal. The active target
+and any matching feedback are scoped to the current map revision.
+[Frontier selection and lifecycle](../decisions/ADR-006-frontier-observation-poses.md)
 
 The global plan uses `nav_msgs/msg/Path` for the geometric route. A
 `TrajectoryCandidate` carries a candidate identity, occupancy revision,

@@ -626,23 +626,23 @@ This module decides where the drone should explore next.
 
 ## 12.1 Frontier detection
 
-- [ ] Identify free voxels adjacent to unknown voxels.
-- [ ] Group adjacent frontier voxels.
-- [ ] Remove invalid frontier candidates.
-- [ ] Remove unreachable candidates.
-- [ ] Calculate frontier positions.
-- [ ] Visualize frontier locations.
+- [x] Identify free voxels adjacent to unknown voxels.
+- [x] Group adjacent frontier voxels.
+- [x] Remove invalid frontier candidates.
+- [x] Remove unreachable candidates.
+- [x] Calculate frontier positions.
+- [x] Visualize frontier locations.
 
 ## 12.2 Exploration target selection
 
-- [ ] Evaluate candidate frontiers.
-- [ ] Estimate travel distance.
-- [ ] Estimate expected information gain.
-- [ ] Account for localization confidence.
-- [ ] Account for available free space.
-- [ ] Account for sensor visibility.
-- [ ] Select an exploration target.
-- [ ] Reevaluate targets when the map changes.
+- [x] Evaluate candidate frontiers.
+- [x] Estimate travel distance.
+- [x] Estimate expected information gain.
+- [x] Account for localization confidence.
+- [x] Account for available free space.
+- [x] Account for sensor visibility.
+- [x] Select an exploration target.
+- [x] Reevaluate targets when the map changes.
 
 ## 12.3 Exploration state machine
 
@@ -660,18 +660,26 @@ Implement states:
 - ABORTED
 
 Document all valid state transitions.
+The legal transitions and operational events are recorded in the
+[frontier exploration decision](docs/decisions/ADR-006-frontier-observation-poses.md).
 
 ## 12.4 Exploration completion
 
-- [ ] Detect absence of valid frontiers.
-- [ ] Distinguish completed exploration from temporarily unavailable frontiers.
-- [ ] Detect exploration stagnation.
-- [ ] Detect unreachable exploration areas.
-- [ ] Produce mission summary.
+- [x] Detect absence of valid frontiers.
+- [x] Distinguish completed exploration from temporarily unavailable frontiers.
+- [x] Detect exploration stagnation.
+- [x] Detect unreachable exploration areas.
+- [x] Produce mission summary.
 
 Acceptance criteria:
 
 The system must identify exploration frontiers and select reachable targets without assuming unknown space is safe.
+
+Phase 7 acceptance passed. The controlled ROS scenario selected an
+observation pose whose preview passed independent clearance, then exercised
+replanning, completion and stagnation. Three stationary Gazebo worlds
+withheld an unsafe target when the start envelope lacked observed free space.
+[Verification record](docs/development-environment.md#phase-7-exploration-verification)
 
 ---
 

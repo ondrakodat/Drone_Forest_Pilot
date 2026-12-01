@@ -173,6 +173,32 @@ ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p
 python3 scripts/phase6/check-clearance.py fixture
 ```
 
+## Verify frontier exploration
+
+The forest stack starts with the exploration mission idle. Its live probe
+starts the mission, reports its decision against the current map and aborts
+cleanly. Stationary cameras may leave part of the starting vehicle envelope
+unknown, in which case the mission reports that it lacks a safe connection.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /exploration-checks/check-exploration.py live
+```
+
+For native bringup, pass `exploration:=true` to the core launch. In the
+mapping RViz view, enable **Frontier groups** for detected boundaries and
+the observation arrow. Enable **Preview route** for the selected geometry.
+[Mission commands and viewpoint selection](../docs/decisions/ADR-006-frontier-observation-poses.md)
+
+The controlled check uses a synthetic map with a connected corridor and an
+isolated frontier group. Run these commands in separate terminals in an
+isolated ROS domain with the workspace sourced.
+
+```bash
+ros2 run forestpilot_exploration frontier_explorer --ros-args -r __ns:=/forestpilot -p use_sim_time:=true -p sensor_range_m:=4.0 -p sensor_offset_m:='[0.0,0.0,0.0]' -p max_age_sec:=4.0 -p stagnation_sec:=2.2 -p update_period_sec:=0.1
+ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p use_sim_time:=true -p max_map_age_sec:=4.0
+python3 scripts/phase7/check-exploration.py fixture
+```
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

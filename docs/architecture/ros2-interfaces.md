@@ -8,6 +8,7 @@ Set the ROS clock and frame for each stamped message according to the
 | Message | Purpose |
 | --- | --- |
 | `ExplorationTarget` | Stamped goal pose with a target ID and occupancy-map revision. |
+| `ExplorationFeedback` | Fresh start, arrival or blocked report for the active exploration target and map revision. |
 | `InputStatus` | Machine-readable sensor or localization health and the latest valid acquisition stamp. |
 | `MissionStatus` | Exploration state and active target ID. |
 | `NavigationStatus` | Planning or execution state with the corresponding trajectory and map revision. |
