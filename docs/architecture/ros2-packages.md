@@ -14,8 +14,12 @@ flowchart TD
     bringup --> exploration[forestpilot_exploration]
     bringup --> planning[forestpilot_planning]
     bringup --> safety[forestpilot_safety]
-    sensors --> interfaces[forestpilot_interfaces]
-    localization --> interfaces
+    sensors --> health[forestpilot_health]
+    localization --> health
+    safety --> health
+    health --> interfaces[forestpilot_interfaces]
+    mapping --> health
+    planning --> health
     mapping --> interfaces
     exploration --> interfaces
     planning --> interfaces
@@ -28,6 +32,7 @@ flowchart TD
 | Package | Owns |
 | --- | --- |
 | `forestpilot_interfaces` | Shared schemas where standard ROS types lack required semantics. |
+| `forestpilot_health` | Shared timestamp validation and monotonic watchdogs for input monitoring. |
 | `forestpilot_bringup` | Launch composition, profile selection and parameter validation. |
 | `forestpilot_simulation` | Gazebo resources, bridges and simulation launch. |
 | `forestpilot_px4` | PX4 telemetry, frame and timestamp translation, and vehicle command boundary. |

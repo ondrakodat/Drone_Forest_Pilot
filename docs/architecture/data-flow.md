@@ -43,16 +43,32 @@ measurement-to-pose timestamp alignment. Reject observations when a required
 transform is unavailable at the sample time. Map integration uses the
 sensor origin and observations from the same time and transform chain.
 
+The Phase 1 core validates `input/imu` and `input/odometry` and relays accepted
+samples as `sensors/imu` and `localization/odometry`. It also publishes
+`localization/pose` as `geometry_msgs/msg/PoseWithCovarianceStamped`. A future
+SLAM node can supply the same stamped odometry and configured frames. The
+relays publish `health/imu` and `health/localization` using `InputStatus`.
+The safety supervisor checks both report freshness and acquisition age.
+Phase 1 `safety/status` reports whether the configured inputs are healthy.
+Candidate admission requires the separate clearance and permission checks.
+
 ## Mapping and planning interfaces
 
-Mapping exposes an occupancy snapshot with explicit bounds, resolution, frame,
-timestamp and revision. The wire encoding will be chosen when the first mapping
-package is implemented. An exploration goal uses a stamped pose in the map
-frame. The global plan uses `nav_msgs/msg/Path` for the geometric route. The
-local trajectory carries timed motion states, including the candidate identity,
-its occupancy revision and motion constraints. A geometric path is for
-inspection and planning. Only a permitted time-parameterized trajectory can
-reach the vehicle command boundary.
+Mapping exposes an `OccupancyGrid3D` with explicit origin, dimensions,
+resolution, frame, timestamp and revision. Sparse entries identify observed
+cells. The snapshot reader distinguishes unknown from out-of-bounds cells
+and rejects duplicates. Map construction from observations follows in Phase 5.
+
+An `ExplorationTarget` uses a stamped pose in the map frame and references
+the evaluated map revision. The exploration state machine requires a target
+ID before navigation can begin and clears it on a pause or replan. Frontier
+detection and ranking plug into the `EXPLORING` and `REPLANNING` transitions.
+
+The global plan uses `nav_msgs/msg/Path` for the geometric route. A
+`TrajectoryCandidate` carries a candidate identity, occupancy revision,
+expiry and time-indexed poses, velocities and accelerations. The
+`CheckClearance` contract requests swept-volume checks. The planning package
+validates candidate structure and timing. Phase 6 provides collision checking.
 
 ## Vehicle interface
 

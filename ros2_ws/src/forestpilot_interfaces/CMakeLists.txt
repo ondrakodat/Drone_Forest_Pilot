@@ -12,8 +12,14 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/InputStatus.msg"
   "msg/MissionStatus.msg"
   "msg/NavigationStatus.msg"
+  "msg/OccupancyGrid3D.msg"
+  "msg/OccupancyVoxel.msg"
+  "msg/SafetyEvent.msg"
   "msg/SafetyStatus.msg"
+  "msg/TrajectoryCandidate.msg"
+  "msg/TrajectoryPoint.msg"
   "msg/VehicleState.msg"
+  "srv/CheckClearance.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 ament_export_dependencies(rosidl_default_runtime)

@@ -41,3 +41,10 @@ to its severity. Recovery requires fresh inputs, confirmed vehicle state and
 a newly validated trajectory. A latched emergency also requires the defined
 reset procedure. All thresholds and response modes must be verified in
 simulation before they're used to authorize motion.
+
+The Phase 1 supervisor publishes `SafetyStatus` and transition events for
+configured input health. The separate permission predicate checks status
+freshness, candidate expiry and agreement between the clearance result,
+candidate and current map revision. It has no execution publisher. The
+independent provider of swept-volume clearance is tracked in the collision
+checking phase.

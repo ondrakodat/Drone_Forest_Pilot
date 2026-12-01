@@ -12,7 +12,11 @@ Set the ROS clock and frame for each stamped message according to the
 | `MissionStatus` | Exploration state and active target ID. |
 | `NavigationStatus` | Planning or execution state with the corresponding trajectory and map revision. |
 | `SafetyStatus` | Safety supervisor state and input-health details. |
+| `SafetyEvent` | State or fault transition emitted on `safety/events`. |
 | `VehicleState` | Adapter connection, armed state, mode and failsafe state without PX4-specific types. |
+| `OccupancyGrid3D` | Bounded, revisioned set of observed voxels in a stamped map frame. |
+| `TrajectoryCandidate` | Candidate identity, map revision and ordered time-indexed motion states. |
+| `CheckClearance` | Request for independent swept-volume validation, with the candidate ID, map revision and check time in the result. |
 
 Status values default to missing, inactive or unknown. Input-health reports
 expire at their consumer. A healthy status describes prerequisites only.

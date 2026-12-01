@@ -3,5 +3,6 @@ build:
   symlink-install: true
 test:
   base-paths: [src]
+  python-testing: pytest
 list:
   base-paths: [src]

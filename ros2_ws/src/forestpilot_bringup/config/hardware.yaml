@@ -1,0 +1,22 @@
+/**:
+  ros__parameters:
+    use_sim_time: false
+/**/sensor_monitor:
+  ros__parameters:
+    imu_frame: imu_link
+    max_age_sec: 0.5
+    future_tolerance_sec: 0.05
+    report_period_sec: 0.1
+/**/localization_monitor:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    max_age_sec: 0.5
+    future_tolerance_sec: 0.05
+    report_period_sec: 0.1
+/**/safety_supervisor:
+  ros__parameters:
+    required_inputs: [imu, localization]
+    report_timeout_sec: 0.4
+    sample_timeout_sec: 0.5
+    report_period_sec: 0.1

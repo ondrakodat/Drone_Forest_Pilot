@@ -74,8 +74,19 @@ colcon test
 colcon test-result --verbose
 ```
 
-The [development checklist](../TODO.md) tracks when a ForestPilot launch
-becomes available.
+Source `install/local_setup.bash` in the workspace terminal to launch the core.
+
+```bash
+source install/local_setup.bash
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation
+```
+
+The simulation profile expects `/clock` and simulated IMU and odometry on the
+instance's input topics. The hardware profile uses ROS wall time and expects
+the same input contracts from external drivers. Both profiles start the same
+sensor monitor, localization monitor and safety supervisor. A launch parameter
+`namespace:=...` scopes the relative topics. Pass a full ROS parameter file
+with `config:=...` to override the selected profile.
 
 From the repository root on Windows or Linux, the following commands
 build and test the workspace in a clean Jazzy container.
@@ -84,6 +95,9 @@ build and test the workspace in a clean Jazzy container.
 docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
 docker run --rm --init --mount "type=bind,source=${PWD}/ros2_ws,target=/workspace,readonly" forestpilot-phase1:local
 ```
+
+The container also launches the monitoring core and verifies valid input,
+rejection of a bad IMU sample, recovery and expiry with a paused ROS clock.
 
 ## Phase 0 verification record
 

@@ -7,4 +7,5 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY scripts/phase1/check-workspace.sh /usr/local/bin/forestpilot-check-workspace
+COPY scripts/phase1/check-core.py /usr/local/bin/forestpilot-check-core.py
 CMD ["bash", "/usr/local/bin/forestpilot-check-workspace"]

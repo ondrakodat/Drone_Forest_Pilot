@@ -274,9 +274,9 @@ Do not proceed to complex navigation implementation until the basic environment 
 - [x] Create ROS 2 workspace.
 - [x] Configure colcon.
 - [x] Configure package naming conventions.
-- [ ] Configure Python and C++ package support.
-- [ ] Establish common logging conventions.
-- [ ] Establish parameter configuration conventions.
+- [x] Configure Python and C++ package support.
+- [x] Establish common logging conventions.
+- [x] Establish parameter configuration conventions.
 
 ## 6.2 ROS 2 packages
 
@@ -295,54 +295,60 @@ Reuse standard ROS messages whenever possible.
 
 ### forestpilot_bringup
 
-- [ ] Create system launch files.
-- [ ] Support simulation configuration.
-- [ ] Support hardware configuration.
-- [ ] Load configuration files.
-- [ ] Validate required parameters.
-- [ ] Provide clear startup diagnostics.
+- [x] Create system launch files.
+- [x] Support simulation configuration.
+- [x] Support hardware configuration.
+- [x] Load configuration files.
+- [x] Validate required parameters.
+- [x] Provide clear startup diagnostics.
 
 ### forestpilot_sensors
 
-- [ ] Define normalized sensor interfaces.
-- [ ] Validate incoming sensor timestamps.
-- [ ] Detect missing sensor messages.
-- [ ] Detect invalid measurements.
-- [ ] Implement sensor status reporting.
+- [x] Define normalized sensor interfaces.
+- [x] Validate incoming sensor timestamps.
+- [x] Detect missing sensor messages.
+- [x] Detect invalid measurements.
+- [x] Implement sensor status reporting.
+
+Phase 1 runtime validates IMU input. Camera and LiDAR processing are tracked
+in Phase 3.
 
 ### forestpilot_localization
 
-- [ ] Define normalized pose interface.
-- [ ] Define odometry interface.
+- [x] Define normalized pose interface.
+- [x] Define odometry interface.
 - [ ] Integrate simulated localization initially.
-- [ ] Prepare future SLAM integration.
-- [ ] Monitor localization validity.
+- [x] Prepare future SLAM integration.
+- [x] Monitor localization validity.
 
 ### forestpilot_mapping
 
-- [ ] Define occupancy map interface.
-- [ ] Define mapping configuration.
-- [ ] Prepare 3D mapping architecture.
+- [x] Define occupancy map interface.
+- [x] Define mapping configuration.
+- [x] Prepare 3D mapping architecture.
 
 ### forestpilot_exploration
 
-- [ ] Define exploration target interface.
-- [ ] Define exploration state machine.
-- [ ] Prepare frontier exploration architecture.
+- [x] Define exploration target interface.
+- [x] Define exploration state machine.
+- [x] Prepare frontier exploration architecture.
 
 ### forestpilot_planning
 
-- [ ] Define global path interface.
-- [ ] Define local trajectory interface.
-- [ ] Define collision-checking interface.
+- [x] Define global path interface.
+- [x] Define local trajectory interface.
+- [x] Define collision-checking interface.
 
 ### forestpilot_safety
 
-- [ ] Define system safety states.
-- [ ] Define safety event messages.
-- [ ] Implement sensor timeout monitoring.
-- [ ] Implement localization validity monitoring.
-- [ ] Implement navigation permission checks.
+- [x] Define system safety states.
+- [x] Define safety event messages.
+- [x] Implement sensor timeout monitoring.
+- [x] Implement localization validity monitoring.
+- [x] Implement navigation permission checks.
+
+The permission checks require fresh input health and matching independent
+clearance. The clearance provider and command execution remain later phases.
 
 ### forestpilot_px4
 
