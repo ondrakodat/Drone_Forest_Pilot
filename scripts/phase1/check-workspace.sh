@@ -2,6 +2,7 @@
 set -eo pipefail
 
 source /opt/ros/jazzy/setup.bash
+source /opt/forestpilot-px4/local_setup.bash
 workspace=$(mktemp -d)
 launch_pid=
 cleanup() {
@@ -34,3 +35,5 @@ if ! timeout 15s ros2 topic echo --once /forestpilot/safety/status \
     cat cli.log core.log >&2
     exit 1
 fi
+
+bash /usr/local/bin/forestpilot-check-adapters

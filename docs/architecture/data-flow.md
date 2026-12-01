@@ -78,6 +78,20 @@ Use `sensor_msgs/msg/BatteryState` when valid battery telemetry is available.
 Represent unavailable fields explicitly. Keep PX4 message definitions,
 offboard control and protocol time conversions inside the adapter.
 
+The Phase 1 PX4 adapter publishes `vehicle/state` from the versioned
+`/fmu/out/vehicle_status_v4` topic using best-effort QoS. It uses the PX4
+timestamp to reject duplicate reports and a monotonic timer to expire
+telemetry. The normalized header records the local ROS report time.
+The `connected` field indicates recent valid status from that topic.
+
+A separate converter prepares a PX4 setpoint from one trajectory sample
+whose ENU origin and heading already align with the autopilot's local
+frame. It converts vectors and yaw to NED and requires a timestamp in
+PX4 microseconds. The Phase 1 adapter operates in telemetry-only mode.
+
+- [PX4 message versioning](https://docs.px4.io/v1.18/en/ros2/px4_ros2_msg_translation_node#in-ros-applications)
+- [PX4 DDS topic definitions](https://docs.px4.io/v1.18/en/middleware/dds_topics)
+
 The command boundary consumes a candidate trajectory and a short-lived
 permission scoped to its exact identity and map revision. Stop requests are
 delivered independently of the planning loop. The adapter reports whether the

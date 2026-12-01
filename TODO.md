@@ -352,11 +352,11 @@ clearance. The clearance provider and command execution remain later phases.
 
 ### forestpilot_px4
 
-- [ ] Create PX4 communication adapter.
-- [ ] Document PX4 interface boundaries.
-- [ ] Prepare vehicle state translation.
-- [ ] Prepare trajectory command translation.
-- [ ] Keep all PX4-specific functionality outside the navigation core.
+- [x] Create PX4 communication adapter.
+- [x] Document PX4 interface boundaries.
+- [x] Prepare vehicle state translation.
+- [x] Prepare trajectory command translation.
+- [x] Keep all PX4-specific functionality outside the navigation core.
 
 ### forestpilot_simulation
 
@@ -371,6 +371,10 @@ Acceptance criteria:
 All packages must build successfully.
 
 Basic nodes must be launchable and their interfaces must be discoverable through ROS 2 CLI.
+
+Phase 1 acceptance passed on ROS 2 Jazzy. All 11 ForestPilot packages built,
+14 tests passed, and the launched core and adapters exchanged ROS 2 messages.
+See the [verification record](docs/development-environment.md#phase-1-verification-record).
 
 ---
 

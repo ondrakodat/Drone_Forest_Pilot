@@ -25,6 +25,7 @@ flowchart TD
     planning --> interfaces
     safety --> interfaces
     px4 --> interfaces
+    px4 --> health
     px4 --> px4_msgs
     simulation --> ros_gz_bridge
 ```

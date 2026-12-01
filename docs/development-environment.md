@@ -63,12 +63,25 @@ bash scripts/phase0/check-ros.sh
 
 Build the available ForestPilot packages from the repository root on Ubuntu.
 Initialize rosdep once on a new installation using `sudo rosdep init`.
+Build the matching PX4 message definitions in a separate underlay first.
+
+```bash
+mkdir -p ~/forestpilot_px4_ws/src
+git clone --branch v1.18.0 --depth 1 https://github.com/PX4/px4_msgs.git ~/forestpilot_px4_ws/src/px4_msgs
+source /opt/ros/jazzy/setup.bash
+cd ~/forestpilot_px4_ws
+colcon build
+```
+
+In the ForestPilot repository terminal, source both environments. The
+explicit rosdep skip below uses the versioned source underlay for `px4_msgs`.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
+source ~/forestpilot_px4_ws/install/local_setup.bash
 cd ros2_ws
 rosdep update
-rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
+rosdep install --from-paths src --ignore-src --skip-keys px4_msgs --rosdistro jazzy -y
 colcon build
 colcon test
 colcon test-result --verbose
@@ -82,7 +95,8 @@ ros2 launch forestpilot_bringup core.launch.py profile:=simulation
 ```
 
 The simulation profile expects `/clock` and simulated IMU and odometry on the
-instance's input topics. The hardware profile uses ROS wall time and expects
+instance's input topics. The [Gazebo launch](../simulation/README.md) supplies
+these inputs. The hardware profile uses ROS wall time and expects
 the same input contracts from external drivers. Both profiles start the same
 sensor monitor, localization monitor and safety supervisor. A launch parameter
 `namespace:=...` scopes the relative topics. Pass a full ROS parameter file
@@ -96,8 +110,18 @@ docker build --file scripts/phase1/Dockerfile --tag forestpilot-phase1:local .
 docker run --rm --init --mount "type=bind,source=${PWD}/ros2_ws,target=/workspace,readonly" forestpilot-phase1:local
 ```
 
-The container also launches the monitoring core and verifies valid input,
-rejection of a bad IMU sample, recovery and expiry with a paused ROS clock.
+The container builds the matching PX4 message definitions and all ForestPilot
+packages. Its checks exercise the monitoring core with a driven and paused
+ROS clock, the Gazebo input bridges, and PX4 status translation and expiry
+with a typed ROS 2 publisher.
+
+Use separate terminals to run the PX4 telemetry adapter and inspect the
+normalized output from its v1.18.0 input.
+
+```bash
+ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot
+ros2 topic echo --once /forestpilot/vehicle/state forestpilot_interfaces/msg/VehicleState
+```
 
 ## Phase 0 verification record
 
@@ -113,3 +137,18 @@ Registry digests used for this run
 
 - ROS base image `sha256:5147d3ae250ce754afd399f6bfec15b33dd4e473ca357e30432a3182031bfad6`
 - PX4 Gazebo image `sha256:3b8c020d54dc23f508e90ba39566611a2606138aface2a6404991648382e1a52`
+
+## Phase 1 verification record
+
+The workspace passed on 2026-12-01 in the Jazzy Docker environment above.
+All 11 ForestPilot packages built and all 14 tests passed. The ROS 2 CLI
+received the supervisor's degraded status after input expiry.
+
+| Check | Result |
+| --- | --- |
+| Monitoring core | Detected an invalid IMU sample, recovered on valid input and expired IMU and odometry when the ROS clock paused. |
+| Gazebo bridge | The headless world supplied simulation time, IMU and ground-truth odometry with `odom` and `base_link`. The supervisor reported healthy inputs. |
+| PX4 adapter | A typed `px4_msgs` v1.18.0 ROS publisher exercised status translation and timeout on the versioned topic. The X500 SITL boot passed separately. |
+
+Phase 2 will exercise telemetry from PX4 SITL through the Micro XRCE-DDS
+Agent and validate the simulated vehicle's sensor topics.
