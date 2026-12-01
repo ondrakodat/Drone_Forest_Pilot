@@ -317,7 +317,7 @@ in Phase 3.
 
 - [x] Define normalized pose interface.
 - [x] Define odometry interface.
-- [ ] Integrate simulated localization initially.
+- [x] Integrate simulated localization initially.
 - [x] Prepare future SLAM integration.
 - [x] Monitor localization validity.
 
@@ -360,11 +360,11 @@ clearance. The clearance provider and command execution remain later phases.
 
 ### forestpilot_simulation
 
-- [ ] Create Gazebo integration.
-- [ ] Create simulation launch files.
-- [ ] Define simulated vehicle configuration.
-- [ ] Define sensor simulation configuration.
-- [ ] Define environment configuration.
+- [x] Create Gazebo integration.
+- [x] Create simulation launch files.
+- [x] Define simulated vehicle configuration.
+- [x] Define sensor simulation configuration.
+- [x] Define environment configuration.
 
 Acceptance criteria:
 

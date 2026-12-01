@@ -18,3 +18,7 @@ requires sensor extrinsics, estimator verification, flight-controller
 failsafes and manual override tests. Maintain independent settings for
 simulation and hardware. See the [hardware requirements](../hardware/hardware-requirements.md)
 for the evidence needed before integration.
+
+The [Phase 1 simulation profile](../../simulation/README.md) runs a headless
+Gazebo sensor rig with IMU, simulation time and ground-truth odometry. The
+separate X500 SITL profile starts the upstream PX4 vehicle.

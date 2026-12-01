@@ -26,7 +26,7 @@ flowchart TD
     safety --> interfaces
     px4 --> interfaces
     px4 --> px4_msgs
-    simulation --> ros_gz
+    simulation --> ros_gz_bridge
 ```
 
 | Package | Owns |
