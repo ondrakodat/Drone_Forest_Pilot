@@ -9,6 +9,14 @@ space.
 The project is in Phase 0. See the [development checklist](TODO.md) for scope
 and acceptance criteria.
 
+## Design and verification
+
+- [System overview](docs/architecture/system-overview.md)
+- [ROS 2 packages](docs/architecture/ros2-packages.md)
+- [Data flow and interfaces](docs/architecture/data-flow.md)
+- [Testing strategy](docs/testing/testing-strategy.md)
+- [Hardware requirements](docs/hardware/hardware-requirements.md)
+
 ## License
 
 ForestPilot is distributed under the [MIT License](LICENSE).

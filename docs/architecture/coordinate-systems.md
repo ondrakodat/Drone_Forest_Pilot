@@ -1,0 +1,34 @@
+# Coordinate systems
+
+Use right-handed ROS frames and SI units. Positions and distances are in
+metres, angular values in radians and rotations as normalized quaternions.
+
+| Frame | Convention | Authority |
+| --- | --- | --- |
+| `map` | Mission-local ENU convention, with positive Z up. | Localization owns `map → odom` and accounts for global corrections. |
+| `odom` | Locally continuous ENU-aligned navigation frame. | Localization owns `odom → base_link`. |
+| `base_link` | Vehicle body frame, front-left-up (FLU). | Localization supplies its pose. |
+| Sensor frame | Measured extrinsic relative to the vehicle. | Vehicle description or calibrated static TF. |
+| `*_optical_frame` | Image axes, X right, Y down, Z forward. | Static camera-to-optical transform. |
+
+An initial simulation may publish an identity `map → odom` only when the
+two origins and axes are aligned. TF frame identifiers are unprefixed here
+for one instance. A multi-instance configuration needs unique TF identifiers
+and consistent topic scoping.
+
+Convert world coordinates from ENU to PX4 north-east-down as
+`(north, east, down) = (y, x, -z)` after aligning origins and headings.
+Convert body coordinates from FLU to PX4 front-right-down as
+`(front, right, down) = (x, -y, -z)`. Convert attitudes by composing the
+world and body basis rotations. World and body vector conversions apply to
+their respective frames, including velocities. Test basis vectors, nontrivial
+attitudes, covariance rotation and inverse conversions.
+
+Use the acquisition timestamp for TF and observation alignment. In
+simulation, nodes that process ROS data use the same `/clock` epoch. A clock
+jump or reset invalidates buffered data and execution permission. Timeouts
+for a stopped ROS clock or lost vehicle connection also need a monotonic
+clock. Track PX4 time separately until the adapter has valid synchronization.
+
+- [ROS REP 103 coordinate conventions](https://github.com/ros-infrastructure/rep/blob/master/rep-0103.rst)
+- [ROS REP 105 mobile platform frames](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)

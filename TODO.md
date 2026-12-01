@@ -232,14 +232,14 @@ Do not create empty packages without a defined purpose.
 
 ## 5.2 Architecture documentation
 
-- [ ] Create system architecture overview.
-- [ ] Create ROS 2 package dependency diagram.
-- [ ] Create data-flow diagram.
-- [ ] Document simulation and hardware separation.
-- [ ] Document coordinate conventions.
-- [ ] Document sensor interfaces.
-- [ ] Document vehicle interfaces.
-- [ ] Document safety architecture.
+- [x] Create system architecture overview.
+- [x] Create ROS 2 package dependency diagram.
+- [x] Create data-flow diagram.
+- [x] Document simulation and hardware separation.
+- [x] Document coordinate conventions.
+- [x] Document sensor interfaces.
+- [x] Document vehicle interfaces.
+- [x] Document safety architecture.
 - [ ] Create initial ADR documents.
 
 ## 5.3 Development environment

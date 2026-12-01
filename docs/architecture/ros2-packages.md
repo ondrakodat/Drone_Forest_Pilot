@@ -1,0 +1,46 @@
+# ROS 2 packages
+
+All packages below are planned. An arrow points from a dependent package to
+one of its dependencies. Standard ROS middleware and message packages are
+omitted from the diagram.
+
+```mermaid
+flowchart TD
+    bringup[forestpilot_bringup] --> simulation[forestpilot_simulation]
+    bringup --> px4[forestpilot_px4]
+    bringup --> sensors[forestpilot_sensors]
+    bringup --> localization[forestpilot_localization]
+    bringup --> mapping[forestpilot_mapping]
+    bringup --> exploration[forestpilot_exploration]
+    bringup --> planning[forestpilot_planning]
+    bringup --> safety[forestpilot_safety]
+    sensors --> interfaces[forestpilot_interfaces]
+    localization --> interfaces
+    mapping --> interfaces
+    exploration --> interfaces
+    planning --> interfaces
+    safety --> interfaces
+    px4 --> interfaces
+    px4 --> px4_msgs
+    simulation --> ros_gz
+```
+
+| Package | Owns |
+| --- | --- |
+| `forestpilot_interfaces` | Shared schemas where standard ROS types lack required semantics. |
+| `forestpilot_bringup` | Launch composition, profile selection and parameter validation. |
+| `forestpilot_simulation` | Gazebo resources, bridges and simulation launch. |
+| `forestpilot_px4` | PX4 telemetry, frame and timestamp translation, and vehicle command boundary. |
+| `forestpilot_sensors` | Measurement validation, freshness and normalized sensor streams. |
+| `forestpilot_localization` | Pose, odometry and transform validity. |
+| `forestpilot_mapping` | Occupancy representation, integration and map revision. |
+| `forestpilot_exploration` | Frontier detection, goal selection and mission progression. |
+| `forestpilot_planning` | Global path search, trajectory generation and candidate diagnostics. |
+| `forestpilot_safety` | Independent health monitoring, trajectory checks and execution permission. |
+
+Use the `forestpilot_*` package prefix and relative topic names so bringup can
+namespace an instance. Put shared message generation in an `ament_cmake`
+package. Python nodes can use `ament_python` and native nodes `ament_cmake`.
+Keep node configuration in profile-scoped ROS parameter files, validate
+required parameters at startup, and log changes in health and mission state
+with the node's logger. Throttle repeated warnings from persistent faults.
