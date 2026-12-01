@@ -60,7 +60,8 @@ def check_live(node, sample_count, tree, require_free):
     persistent = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
     def record_metrics(message):
-        sample = {entry.key: float(entry.value) for entry in message.status[0].values}
+        sample = {entry.key: int(entry.value) if entry.key == "revision" else float(entry.value)
+                  for entry in message.status[0].values}
         metrics.append((time.monotonic(), stamp_ns(message.header.stamp), sample))
 
     for kind, name in ((OccupancyGrid3D, "occupancy"), (MarkerArray, "markers"), (OccupancyGrid, "slice")):

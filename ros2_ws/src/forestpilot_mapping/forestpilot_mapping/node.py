@@ -3,7 +3,7 @@
 from collections import deque
 from math import floor, isfinite
 from sys import getsizeof
-from time import perf_counter
+from time import perf_counter, time_ns
 
 import numpy as np
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -182,7 +182,7 @@ class OccupancyMapper(Node):
         )]))
 
     def publish_map(self, header):
-        self.revision += 1
+        self.revision = max(self.revision + 1, time_ns())
         self.snapshot.publish(self.mapping.snapshot(header, self.revision))
         self.markers.publish(voxel_markers(self.mapping, header))
         self.slice.publish(occupancy_slice(self.mapping, header, self.slice_level))

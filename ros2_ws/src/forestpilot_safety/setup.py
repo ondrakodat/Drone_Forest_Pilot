@@ -12,5 +12,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    entry_points={"console_scripts": ["safety_supervisor = forestpilot_safety.supervisor:main"]},
+    entry_points={"console_scripts": [
+        "safety_supervisor = forestpilot_safety.supervisor:main",
+        "clearance_server = forestpilot_safety.clearance:main",
+    ]},
 )

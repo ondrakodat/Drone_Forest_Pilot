@@ -41,6 +41,13 @@
     slice_height_m: 0.6
     update_period_sec: 0.25
     max_free_rays: 384
+/**/clearance_server:
+  ros__parameters:
+    map_frame: odom
+    vehicle_dimensions_m: [0.66, 0.66, 0.72]
+    safety_margin_m: 0.10
+    uncertainty_m: 0.05
+    max_map_age_sec: 1.0
 /**/safety_supervisor:
   ros__parameters:
     required_inputs: [imu, localization]
