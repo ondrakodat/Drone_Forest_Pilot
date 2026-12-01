@@ -1,4 +1,5 @@
 # Axis-aligned grid. Origin is the lower XYZ corner in header.frame_id.
+# A cleared map at the start of a clock epoch may have a zero stamp and no voxels.
 std_msgs/Header header
 uint64 revision
 float64 resolution

@@ -15,17 +15,14 @@ class CellState(IntEnum):
     OUT_OF_BOUNDS = 3
 
 
-class OccupancySnapshot:
-    def __init__(self, msg):
-        self.stamp = stamp_ns(msg.header.stamp)
-        self.frame = msg.header.frame_id
-        self.revision = msg.revision
-        self.resolution = msg.resolution
-        self.origin = (msg.origin.x, msg.origin.y, msg.origin.z)
-        self.size = tuple(msg.size)
-        if not self.frame or self.stamp <= 0 or self.revision == 0:
-            raise ValueError("occupancy snapshot requires a frame, stamp and nonzero revision")
-        if not isfinite(self.resolution) or self.resolution <= 0 or not all(self.size):
+class GridGeometry:
+    def __init__(self, origin, size, resolution):
+        self.origin = tuple(origin)
+        self.size = tuple(size)
+        self.resolution = resolution
+        if (len(self.origin) != 3 or len(self.size) != 3
+                or not isfinite(resolution) or resolution <= 0
+                or not all(isinstance(count, Integral) and 0 < count <= 0xFFFFFFFF for count in self.size)):
             raise ValueError("occupancy snapshot requires positive finite resolution and grid size")
         if not all(
             isfinite(origin) and isfinite(origin + count * self.resolution)
@@ -34,6 +31,33 @@ class OccupancySnapshot:
         ):
             raise ValueError("occupancy bounds are non-finite or resolution is too small for the origin")
 
+    def in_bounds(self, index):
+        return len(index) == len(self.size) and all(
+            isinstance(axis, Integral) and 0 <= axis < count for axis, count in zip(index, self.size)
+        )
+
+    def grid_point(self, point):
+        return tuple((axis - origin) / self.resolution for axis, origin in zip(point, self.origin))
+
+    def center(self, index):
+        return tuple(origin + (axis + 0.5) * self.resolution for axis, origin in zip(index, self.origin))
+
+    def point_index(self, point):
+        relative = self.grid_point(point)
+        if len(relative) == 3 and all(0 <= axis < count for axis, count in zip(relative, self.size)):
+            return tuple(int(axis) for axis in relative)
+        return None
+
+
+class OccupancySnapshot(GridGeometry):
+    def __init__(self, msg):
+        super().__init__((msg.origin.x, msg.origin.y, msg.origin.z), msg.size, msg.resolution)
+        self.stamp = stamp_ns(msg.header.stamp)
+        self.frame = msg.header.frame_id
+        self.revision = msg.revision
+        zero_stamp_reset = msg.header.stamp.sec == 0 and msg.header.stamp.nanosec == 0 and not msg.voxels
+        if not self.frame or (self.stamp <= 0 and not zero_stamp_reset) or self.revision == 0:
+            raise ValueError("occupancy snapshot requires a frame, valid stamp and nonzero revision")
         self._cells = {}
         for voxel in msg.voxels:
             index = tuple(voxel.index)
@@ -43,11 +67,6 @@ class OccupancySnapshot:
                 raise ValueError(f"invalid state for voxel {index}")
             self._cells[index] = CellState(voxel.state)
 
-    def in_bounds(self, index):
-        return len(index) == len(self.size) and all(
-            isinstance(axis, Integral) and 0 <= axis < count for axis, count in zip(index, self.size)
-        )
-
     def cell_state(self, index):
         index = tuple(index)
         if not self.in_bounds(index):
@@ -55,11 +74,5 @@ class OccupancySnapshot:
         return self._cells.get(index, CellState.UNKNOWN)
 
     def point_state(self, point):
-        relative = tuple(
-            (axis - origin) / self.resolution for axis, origin in zip(
-                (point.x, point.y, point.z), self.origin
-            )
-        )
-        if not all(0 <= axis < count for axis, count in zip(relative, self.size)):
-            return CellState.OUT_OF_BOUNDS
-        return self.cell_state(int(axis) for axis in relative)
+        index = self.point_index((point.x, point.y, point.z))
+        return CellState.OUT_OF_BOUNDS if index is None else self.cell_state(index)

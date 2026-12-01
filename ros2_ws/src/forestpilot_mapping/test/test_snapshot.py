@@ -35,3 +35,15 @@ def test_reject_duplicate_and_unobserved_voxel_entries():
     msg.voxels[0].state = 0
     with pytest.raises(ValueError, match="invalid state"):
         OccupancySnapshot(msg)
+
+
+def test_clock_zero_can_invalidate_an_existing_snapshot_with_an_empty_grid():
+    msg = grid()
+    msg.header.stamp.sec = 0
+    with pytest.raises(ValueError, match="valid stamp"):
+        OccupancySnapshot(msg)
+    msg.voxels.clear()
+    assert OccupancySnapshot(msg).cell_state((0, 0, 0)) == CellState.UNKNOWN
+    msg.header.stamp.nanosec = 1_000_000_000
+    with pytest.raises(ValueError, match="valid stamp"):
+        OccupancySnapshot(msg)

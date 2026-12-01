@@ -8,6 +8,9 @@
   <buildtool_depend>python3-setuptools</buildtool_depend>
   <exec_depend>forestpilot_health</exec_depend>
   <exec_depend>forestpilot_interfaces</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <test_depend>std_msgs</test_depend>
   <test_depend>python3-pytest</test_depend>
   <export>
     <build_type>ament_python</build_type>
