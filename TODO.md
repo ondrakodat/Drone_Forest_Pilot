@@ -222,12 +222,12 @@ Do not create empty packages without a defined purpose.
 
 ## 5.1 Repository preparation
 
-- [ ] Create repository structure.
+- [x] Create repository structure.
 - [x] Create README.md.
 - [x] Create TODO.md.
 - [x] Create .gitignore for ROS 2, CMake, Python and build artifacts.
 - [x] Add LICENSE.
-- [ ] Document supported operating system and dependencies.
+- [x] Document supported operating system and dependencies.
 - [ ] Document build and execution commands.
 
 ## 5.2 Architecture documentation
@@ -240,17 +240,17 @@ Do not create empty packages without a defined purpose.
 - [x] Document sensor interfaces.
 - [x] Document vehicle interfaces.
 - [x] Document safety architecture.
-- [ ] Create initial ADR documents.
+- [x] Create initial ADR documents.
 
 ## 5.3 Development environment
 
-- [ ] Verify Ubuntu 24.04.
-- [ ] Install ROS 2 Jazzy.
+- [x] Verify Ubuntu 24.04.
+- [x] Install ROS 2 Jazzy.
 - [ ] Install Gazebo Harmonic.
 - [ ] Install PX4 dependencies.
-- [ ] Install development tools.
-- [ ] Verify colcon build.
-- [ ] Verify ROS 2 communication.
+- [x] Install development tools.
+- [x] Verify colcon build.
+- [x] Verify ROS 2 communication.
 - [ ] Verify Gazebo startup.
 - [ ] Verify PX4 SITL startup.
 - [ ] Document environment setup.

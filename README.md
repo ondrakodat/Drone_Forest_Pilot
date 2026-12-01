@@ -11,11 +11,16 @@ and acceptance criteria.
 
 ## Design and verification
 
+- [Development setup and smoke checks](docs/development-environment.md)
 - [System overview](docs/architecture/system-overview.md)
 - [ROS 2 packages](docs/architecture/ros2-packages.md)
 - [Data flow and interfaces](docs/architecture/data-flow.md)
 - [Testing strategy](docs/testing/testing-strategy.md)
 - [Hardware requirements](docs/hardware/hardware-requirements.md)
+
+ROS 2 packages will live under [ros2_ws/src](ros2_ws/src/README.md).
+Add simulation assets, integration fixtures and the ground station when
+their phases start.
 
 ## License
 

@@ -1,0 +1,10 @@
+FROM ros:jazzy-ros-base
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential cmake python3-colcon-common-extensions \
+        ros-jazzy-demo-nodes-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY scripts/phase0/check-ros.sh /usr/local/bin/forestpilot-check-ros
+CMD ["bash", "/usr/local/bin/forestpilot-check-ros"]
