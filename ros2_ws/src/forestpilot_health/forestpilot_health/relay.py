@@ -90,9 +90,8 @@ class InputRelay(Node):
         period = seconds_parameter(self, "report_period_sec", 0.1)
         self.create_timer(period, self.report, clock=self.steady)
 
-    def add_input(self, name, message_type, input_topic, output_topic, validate, on_accept=None):
+    def add_monitor(self, name):
         monitor = InputMonitor(self.max_age, self.future_tolerance)
-        output = self.create_publisher(message_type, output_topic, qos_profile_sensor_data)
         status = self.create_publisher(InputStatus, "health/" + name, 5)
         last_status = None
 
@@ -115,20 +114,32 @@ class InputRelay(Node):
                 status.publish(report)
                 last_status = monitor.state
 
-        def receive(msg):
+        def observe(stamp, error, on_accept=None):
             if monitor.observe(
-                stamp_ns(msg.header.stamp),
+                stamp_ns(stamp),
                 self.get_clock().now().nanoseconds,
                 self.steady.now().nanoseconds,
-                validate(msg),
-            ):
+                error,
+            ) and on_accept:
+                on_accept()
+            publish()
+
+        self.reporters.append(publish)
+        return observe
+
+    def add_input(self, name, message_type, input_topic, output_topic, validate, on_accept=None):
+        observe = self.add_monitor(name)
+        output = self.create_publisher(message_type, output_topic, qos_profile_sensor_data)
+
+        def receive(msg):
+            def forward():
                 output.publish(msg)
                 if on_accept:
                     on_accept(msg)
-            publish()
+
+            observe(msg.header.stamp, validate(msg), forward)
 
         self.create_subscription(message_type, input_topic, receive, qos_profile_sensor_data)
-        self.reporters.append(publish)
 
     def report(self):
         for publish in self.reporters:

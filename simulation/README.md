@@ -36,8 +36,10 @@ apart. The Oak-D Lite model supplies RGB and depth, and Gazebo publishes
 | `/fmu/out/vehicle_status_v4` | PX4 `VehicleStatus` over the Micro XRCE-DDS Agent |
 | `/forestpilot/vehicle/state` | Normalized connection, arming, failsafe and mode state |
 
-The camera streams preserve the upstream Gazebo frame ID. Camera optical
-transforms and depth processing are covered by Phase 3.
+The bridged camera streams preserve the upstream Gazebo frame ID. The camera
+processor publishes normalized RGB and depth in `oakd_optical_frame` and
+projects depth into `sensors/depth/points`. A static transform places the
+optical frame at the shared simulated lens origin relative to `base_link`.
 
 ### Verify the live simulation and restart
 
@@ -54,6 +56,17 @@ docker compose -f simulation/compose.yaml down
 
 Use the same `exec` prefix to run `ros2 topic list -t` in the ROS container.
 Inspect startup failures with `docker compose -f simulation/compose.yaml logs`.
+
+### Verify normalized camera data
+
+Run the check with the forest stack up.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /perception-checks/check-perception.py live
+```
+
+After running the live check, stop only `sitl` and run the same check with
+`unavailable`. Start `sitl` again and rerun `live` to verify recovery.
 
 ## ROS 2 core in Gazebo
 

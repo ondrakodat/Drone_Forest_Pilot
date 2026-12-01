@@ -32,6 +32,7 @@ ForestPilot instance namespace.
 | `sensors/rgb/image` | `sensor_msgs/msg/Image` | RGB and depth can arrive separately. Preserve the acquisition stamp and optical frame. |
 | `sensors/depth/image` | `sensor_msgs/msg/Image` | Normalize depth to `32FC1` in metres. Treat non-finite, non-positive and out-of-range values as invalid. |
 | `sensors/depth/camera_info` | `sensor_msgs/msg/CameraInfo` | Intrinsics and dimensions must match the depth stream and its optical frame. |
+| `sensors/depth/points` | `sensor_msgs/msg/PointCloud2` | Compact XYZ in the depth optical frame, with the original depth acquisition stamp. |
 | `sensors/points` | `sensor_msgs/msg/PointCloud2` | Use XYZ in metres and the sensor frame. Validate layout and remove invalid points before integration. |
 | `sensors/imu` | `sensor_msgs/msg/Imu` | Use SI units and explicit frame and covariance semantics. |
 | `localization/odometry` | `nav_msgs/msg/Odometry` | Pose in the parent frame and twist in the child frame, with source validity reported separately. |
@@ -51,6 +52,22 @@ relays publish `health/imu` and `health/localization` using `InputStatus`.
 The safety supervisor checks both report freshness and acquisition age.
 Phase 1 `safety/status` reports whether the configured inputs are healthy.
 Candidate admission requires the separate clearance and permission checks.
+
+The camera processor consumes `input/camera/rgb/image_raw`,
+`input/camera/depth/image_raw` and `input/camera/depth/camera_info`. It
+publishes `rgb8` and little-endian `32FC1` in metres with the input stamp.
+It accepts depth in metres (`32FC1`) or millimetres (`16UC1`). Each depth
+image requires full-frame rectified intrinsics with the same acquisition
+stamp and configured input frame. Non-finite and out-of-range pixels become
+`NaN` in the normalized image and contribute no XYZ points. An all-invalid
+frame produces an invalid health report. The output cloud uses a configurable
+pixel stride. [ROS depth image convention](https://github.com/ros-infrastructure/rep/blob/master/rep-0118.rst) · [ROS CameraInfo contract](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/CameraInfo.msg)
+
+`health/rgb` and `health/depth` report missing, invalid and stale data from
+the camera processor. The steady clock expires valid inputs even when
+simulated time stops. A ROS time jump backwards clears unmatched depth
+frames and calibration messages. Enable the processor with
+`perception:=true` in the core launch. The forest Compose stack enables it.
 
 ## Mapping and planning interfaces
 

@@ -23,6 +23,9 @@ def launch_core(context):
     config = Path(config_override) if config_override else default_config / f"{profile}.yaml"
     if not config.is_file():
         raise FileNotFoundError(f"ROS parameter profile does not exist: {config}")
+    nodes = CORE_NODES
+    if LaunchConfiguration("perception").perform(context) == "true":
+        nodes += (("forestpilot_sensors", "camera_processor"),)
 
     return [
         LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, parameters={config}"),
@@ -35,7 +38,7 @@ def launch_core(context):
                 parameters=[str(config)],
                 output="screen",
             )
-            for package, executable in CORE_NODES
+            for package, executable in nodes
         ],
     ]
 
@@ -44,6 +47,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("profile", default_value="simulation", choices=["simulation", "hardware"]),
         DeclareLaunchArgument("namespace", default_value="forestpilot"),
+        DeclareLaunchArgument("perception", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("config", default_value="", description="Override the ROS parameter profile"),
         OpaqueFunction(function=launch_core),
     ])

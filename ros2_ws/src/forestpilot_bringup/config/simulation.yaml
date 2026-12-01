@@ -7,6 +7,15 @@
     max_age_sec: 0.5
     future_tolerance_sec: 0.05
     report_period_sec: 0.1
+/**/camera_processor:
+  ros__parameters:
+    rgb_frame: camera_link
+    depth_frame: camera_link
+    rgb_optical_frame: oakd_optical_frame
+    depth_optical_frame: oakd_optical_frame
+    min_depth_m: 0.2
+    max_depth_m: 19.1
+    pixel_stride: 4
 /**/localization_monitor:
   ros__parameters:
     odom_frame: odom

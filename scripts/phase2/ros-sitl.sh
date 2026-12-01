@@ -78,7 +78,11 @@ ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot &
 pids+=("$!")
 ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -p "config_file:=$bridge_config" &
 pids+=("$!")
-ros2 launch forestpilot_bringup core.launch.py profile:=simulation &
+# The simulated RGB and depth lenses share an origin in the upstream Oak-D Lite SDF.
+ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id oakd_optical_frame \
+    --x 0.13233 --y 0 --z 0.26078 --qx -0.5 --qy 0.5 --qz -0.5 --qw 0.5 &
+pids+=("$!")
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true &
 pids+=("$!")
 
 wait -n "${pids[@]}"

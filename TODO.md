@@ -445,13 +445,13 @@ the medium forest verified telemetry expiry, reconnection and sensor recovery.
 
 ## 8.1 Camera processing
 
-- [ ] Subscribe to RGB images.
-- [ ] Subscribe to depth images.
-- [ ] Validate image dimensions.
-- [ ] Validate timestamps.
-- [ ] Handle missing frames.
-- [ ] Handle invalid depth measurements.
-- [ ] Convert valid depth measurements into spatial data.
+- [x] Subscribe to RGB images.
+- [x] Subscribe to depth images.
+- [x] Validate image dimensions.
+- [x] Validate timestamps.
+- [x] Handle missing frames.
+- [x] Handle invalid depth measurements.
+- [x] Convert valid depth measurements into spatial data.
 
 ## 8.2 LiDAR processing
 
