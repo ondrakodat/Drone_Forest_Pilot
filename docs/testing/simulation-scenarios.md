@@ -1,21 +1,34 @@
 # Simulation scenarios
 
-The forest scenarios below are planned. Record each world's revision, random
-seed when applicable, spawn pose, sensor settings, expected traversable
-areas and fault injection timing. The Phase 0 PX4 startup check uses the
-upstream X500 in the default Gazebo world.
+## Forest layouts
+
+Each layout keeps the X500's starting pose at `(0, 0, 0.25)` metres with
+zero roll, pitch and yaw. The generator uses fixed coordinates, so a layout
+at the same Git revision produces the same SDF without a random seed.
+Trunks, branches, ground and smaller obstacles have collision geometry.
+[Scenario coordinates](../../simulation/scenarios/forest.json)
+
+| `FOREST_SCENARIO` | Layout | Future navigation check |
+| --- | --- | --- |
+| `open` | 4 trees and 1 low obstacle | Retain unknown cells outside the sensor field of view. |
+| `medium` | 10 trees and 2 obstacles | Replan as branches and closely spaced trees become observable. |
+| `dense` | 20 trees and 3 obstacles | Preserve clearance and report when no reachable candidate meets navigation constraints. |
+| `narrow_passage` | 8 trees in two uneven rows and 1 obstacle | Accept the route only when the swept vehicle volume and uncertainty margins fit. |
+| `isolated_tree` | 1 tree ahead of the start | Observe a single obstacle and select a reachable exploration goal. |
+| `cluster` | 5 closely spaced trees and 1 obstacle | Distinguish adjoining trunks and retain unknown cells behind them. |
+| `complex` | 11 trees and 5 obstacles at different heights | Retain obstacles at multiple heights and fail safely in occluded corridors. |
+
+Phase 2 checks startup and sensor publication with the vehicle disarmed.
+Record the Git revision, sensor settings and expected traversable areas
+alongside future navigation test results.
+
+## Fault scenarios
 
 | Scenario | Expected check |
 | --- | --- |
-| Open area and isolated tree | Observe free space with a single obstacle and select a reachable exploration goal. |
-| Sparse forest | Explore around irregularly spaced trunks and retain unknown cells outside sensor coverage. |
-| Medium-density forest | Replan as branches and closely spaced trees become observable. |
-| Dense forest | Preserve clearance and report when no reachable candidate meets navigation constraints. |
-| Narrow passage | Accept the route only when the swept vehicle volume and uncertainty margins fit. |
-| Complex obstacle layout | Retain obstacles at multiple heights and fail safely in dead ends or occluded corridors. |
 | Sensor dropout or invalid depth | Reject stale or invalid input, preserve occupied cells and withdraw motion permission on required-sensor loss. |
 | Localization degradation or clock reset | Reject unaligned observations and invalidate navigation until pose and time are revalidated. |
 | Communication loss | Record adapter timeout, permission expiry and the independently observed PX4 failsafe behavior. |
 
-Record the acceptance checks with the simulation configuration so changes can
-be compared across planner versions.
+Record the injection timing and simulation configuration with fault results
+so changes can be compared across planner versions.
