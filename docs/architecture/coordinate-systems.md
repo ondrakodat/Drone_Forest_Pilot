@@ -26,10 +26,14 @@ origin an optical vector `(x, y, z)` becomes `(z, -x, -y)` in body axes.
 Use the calibrated transforms and frame IDs supplied by drivers for a
 physical vehicle. [Simulated sensor topics](../../simulation/README.md#px4-x500-in-a-forest)
 
-An initial simulation may publish an identity `map → odom` only when the
-two origins and axes are aligned. TF frame identifiers are unprefixed here
-for one instance. A multi-instance configuration needs unique TF identifiers
-and consistent topic scoping.
+The simulated odometry origin is the vehicle's starting pose. The
+localization monitor uses each accepted odometry stamp for `odom → base_link`,
+so the sensor mounts can be resolved relative to `odom` at observation time.
+The simulation and RViz use `odom` as their fixed frame until there is a
+mapping or global localization source for `map → odom`. TF frame identifiers
+are unprefixed for one instance. A multi-instance configuration needs unique
+TF identifiers and consistent topic scoping.
+[Estimator transform ownership](../decisions/ADR-004-localization-sources.md)
 
 Convert world coordinates from ENU to PX4 north-east-down as
 `(north, east, down) = (y, x, -z)` after aligning origins and headings.
@@ -44,6 +48,8 @@ simulation, nodes that process ROS data use the same `/clock` epoch. A clock
 jump or reset invalidates buffered data and execution permission. Timeouts
 for a stopped ROS clock or lost vehicle connection also need a monotonic
 clock. Track PX4 time separately until the adapter has valid synchronization.
+Check `health/localization` and the acquisition age before using a cached
+transform or RViz's last rendered pose.
 
 - [ROS REP 103 coordinate conventions](https://github.com/ros-infrastructure/rep/blob/master/rep-0103.rst)
 - [ROS REP 105 mobile platform frames](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)

@@ -36,6 +36,7 @@ ForestPilot instance namespace.
 | `sensors/points` | `sensor_msgs/msg/PointCloud2` | Finite filtered LiDAR XYZ in the configured common frame with the original acquisition stamp. |
 | `sensors/imu` | `sensor_msgs/msg/Imu` | Use SI units and explicit frame and covariance semantics. |
 | `localization/odometry` | `nav_msgs/msg/Odometry` | Pose in the parent frame and twist in the child frame, with source validity reported separately. |
+| `localization/pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Accepted position, unit quaternion and pose covariance at the original odometry stamp. |
 | `diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | Report missing, invalid and stale samples with component identity. Consumer timeouts independently detect silent publishers. |
 
 Publish high-rate measurements with sensor-data QoS and configure matching
@@ -44,11 +45,15 @@ measurement-to-pose timestamp alignment. Reject observations when a required
 transform is unavailable at the sample time. Map integration uses the
 sensor origin and observations from the same time and transform chain.
 
-The Phase 1 core validates `input/imu` and `input/odometry` and relays accepted
-samples as `sensors/imu` and `localization/odometry`. It also publishes
-`localization/pose` as `geometry_msgs/msg/PoseWithCovarianceStamped`. A future
-SLAM node can supply the same stamped odometry and configured frames. The
-relays publish `health/imu` and `health/localization` using `InputStatus`.
+The core validates `input/imu` and `input/odometry` and relays accepted
+samples as `sensors/imu` and `localization/odometry`. The localization monitor
+publishes `localization/pose` and can publish the corresponding dynamic
+`odom → base_link` transform. Pose, odometry and TF use the source stamp and
+the same normalized quaternion. The relays publish `health/imu` and
+`health/localization` using `InputStatus`. The monitor supports one
+replaceable odometry provider selected using `odometry_topic`.
+[Provider interface and TF ownership](../decisions/ADR-004-localization-sources.md)
+
 The safety supervisor checks both report freshness and acquisition age.
 Phase 1 `safety/status` reports whether the configured inputs are healthy.
 Candidate admission requires the separate clearance and permission checks.

@@ -489,29 +489,36 @@ Do not confuse ground-truth simulation data with a real-world localization solut
 
 ## 9.1 Initial localization
 
-- [ ] Subscribe to simulated odometry.
-- [ ] Publish normalized vehicle pose.
-- [ ] Publish vehicle orientation.
-- [ ] Track localization timestamps.
-- [ ] Detect stale localization.
-- [ ] Validate coordinate frames.
-- [ ] Visualize vehicle pose in RViz2.
+- [x] Subscribe to simulated odometry.
+- [x] Publish normalized vehicle pose.
+- [x] Publish vehicle orientation.
+- [x] Track localization timestamps.
+- [x] Detect stale localization.
+- [x] Validate coordinate frames.
+- [x] Visualize vehicle pose in RViz2.
 
 ## 9.2 Future localization
 
 Prepare integration points for:
 
-- [ ] Visual Odometry.
-- [ ] Visual-Inertial Odometry.
-- [ ] LiDAR-Inertial Odometry.
-- [ ] SLAM.
-- [ ] robot_localization.
+- [x] Visual Odometry.
+- [x] Visual-Inertial Odometry.
+- [x] LiDAR-Inertial Odometry.
+- [x] SLAM.
+- [x] robot_localization.
 
 Evaluate ORB-SLAM3, RTAB-Map and FAST-LIO2 before selecting an implementation.
+The provider interface and upstream comparison are recorded in the
+[localization decision](docs/decisions/ADR-004-localization-sources.md).
 
 Acceptance criteria:
 
 The localization module must provide a consistent vehicle pose and explicit validity information.
+
+Phase 4 acceptance passed. Gazebo odometry, normalized pose and orientation,
+and the vehicle TF share their acquisition stamp. RViz rendered the live
+pose. An alternate odometry publisher verified replacement, frame rejection,
+expiry and clock-reset recovery. [Verification record](docs/development-environment.md#phase-4-verification-record)
 
 ---
 

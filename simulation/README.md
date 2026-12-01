@@ -94,6 +94,36 @@ ros2 topic list -t
 ros2 topic echo --once /forestpilot/safety/status forestpilot_interfaces/msg/SafetyStatus
 ```
 
+## View localization in RViz2
+
+On an Ubuntu desktop with ROS 2 Jazzy and RViz2, source the workspace and
+run these commands in separate terminals on the same ROS domain. Reuse an
+already running compatible `/clock` and odometry source if available.
+
+```bash
+ros2 launch forestpilot_simulation core_world.launch.py
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation
+ros2 launch forestpilot_bringup localization_view.launch.py
+```
+
+The view shows the accepted vehicle pose as an arrow and the current frame
+axes in `odom`. The launch accepts `namespace`, `fixed_frame` and `use_sim_time`.
+Choose the same namespace and clock as the localization provider. Check
+`health/localization` for validity and the last accepted acquisition stamp.
+[Localization interfaces](../docs/architecture/data-flow.md#sensor-and-localization-interfaces)
+
+For the headless forest stack, run the live localization check in its ROS
+container. It compares the values and acquisition stamps of Gazebo odometry,
+the validated pose and dynamic TF and resolves the sensor mounts from `odom`.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /localization-checks/check-localization.py live
+```
+
+Stop `sitl` while keeping the ROS service running and use the same check
+with `stale` to observe expiry. Start `sitl` again and rerun `live` to verify
+recovery. [Stop and restart commands](#verify-the-live-simulation-and-restart)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

@@ -36,6 +36,7 @@ suite. [Development environment](docs/development-environment.md)
 | Area | Implemented capability |
 | --- | --- |
 | Sensor and localization monitoring | Validates IMU and odometry frames, samples and timestamps. Reports invalid or stale input, including when simulation time pauses. |
+| Localization in RViz | Visualizes the accepted Gazebo pose and vehicle orientation with acquisition-stamped TF. The launch accepts a replaceable odometry source. |
 | Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
 | Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | Mapping and navigation | Defines a sparse 3D occupancy snapshot, exploration states and timed trajectory and clearance interfaces. |
@@ -65,13 +66,14 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 - System design and package responsibilities. [System overview](docs/architecture/system-overview.md) · [ROS 2 package graph](docs/architecture/ros2-packages.md)
 - Message contracts and coordinate frames. [Data flow](docs/architecture/data-flow.md) · [Shared interfaces](docs/architecture/ros2-interfaces.md) · [Coordinate conventions](docs/architecture/coordinate-systems.md)
+- Estimator inputs, transform ownership and the viewer. [Localization decision](docs/decisions/ADR-004-localization-sources.md) · [RViz instructions](simulation/README.md#view-localization-in-rviz2)
 - Source layout, test coverage and hardware criteria. [ROS 2 workspace](ros2_ws/src/README.md) · [Testing strategy](docs/testing/testing-strategy.md) · [Hardware requirements](docs/hardware/hardware-requirements.md)
 
 ## Roadmap
 
-Phases 0 through 3 are complete. Phase 4 develops localization from
-simulated ground truth and prepares estimator integration. Later milestones
-cover 3D mapping, frontier selection and autonomous navigation in simulated forests.
+Phases 0 through 4 are complete. Phase 5 builds a 3D occupancy map from
+validated observations and pose. Later milestones cover frontier selection
+and autonomous navigation in simulated forests.
 [Development checklist](TODO.md)
 
 ## License

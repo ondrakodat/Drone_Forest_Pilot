@@ -182,3 +182,19 @@ The live perception check passed in all seven forest layouts.
 | Stream outage | Stopping the medium-forest SITL service made camera and LiDAR inputs unavailable. Restarting it restored normalized data and IMU alignment. |
 
 [Reproduce the Phase 3 checks](../simulation/README.md#verify-normalized-camera-and-lidar-data)
+
+## Phase 4 verification record
+
+The Jazzy workspace built all 11 packages and passed 21 tests on 2026-12-01.
+The existing core, Gazebo bridges, PX4 adapter and forest perception checks
+also passed.
+
+| Check | Result |
+| --- | --- |
+| Live localization | In the medium-density forest, Gazebo odometry, normalized odometry, pose and dynamic TF agreed at the acquisition stamp. TF2 resolved the IMU, camera and LiDAR from `odom` at that stamp. |
+| Outage and recovery | The localization watchdog reported `STALE` after SITL stopped and the simulation clock paused. Starting SITL again restored live pose, orientation and TF. |
+| Alternate source | A ROS publisher on a remapped topic produced a known translation and a normalized 90-degree yaw. The monitor withheld outputs for an invalid child frame and accepted fresh odometry after the simulation clock moved backwards. |
+| Hardware profile | The monitor subscribed to the configured external odometry and left TF publication to its provider. The check used an isolated ROS graph. |
+| RViz2 | RViz2 14.1.24 rendered the live position arrow and frame axes in `odom` using a virtual display. The display reported `Global Status: Ok`. The desktop launch recipe also received pose from the standalone sensor rig. |
+
+[Reproduce the localization and RViz checks](../simulation/README.md#view-localization-in-rviz2)
