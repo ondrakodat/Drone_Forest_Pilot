@@ -31,6 +31,16 @@
     max_age_sec: 0.5
     future_tolerance_sec: 0.05
     report_period_sec: 0.1
+/**/occupancy_mapper:
+  ros__parameters:
+    map_frame: odom
+    depth_frame: oakd_optical_frame
+    origin: [-18.0, -18.0, -2.0]
+    size: [90, 90, 25]
+    resolution: 0.4
+    slice_height_m: 0.6
+    update_period_sec: 0.25
+    max_free_rays: 384
 /**/safety_supervisor:
   ros__parameters:
     required_inputs: [imu, localization]

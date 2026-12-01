@@ -7,41 +7,13 @@ from rclpy.clock import JumpThreshold
 from rclpy.duration import Duration
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import PointCloud2, PointField
+from sensor_msgs.msg import PointCloud2
 from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformException, TransformListener
 from tf2_sensor_msgs import transform_points
 
 from forestpilot_health.relay import InputRelay, run_node, stamp_ns
-from forestpilot_sensors.points import xyz_cloud
-
-FLOAT_FIELDS = {PointField.FLOAT32: "f4", PointField.FLOAT64: "f8"}
-
-
-def read_xyz(cloud):
-    if (cloud.width == 0 or cloud.height == 0 or cloud.point_step == 0
-            or cloud.row_step < cloud.width * cloud.point_step
-            or len(cloud.data) != cloud.row_step * cloud.height):
-        raise ValueError("invalid point cloud dimensions, strides or data length")
-    coordinates = []
-    used = set()
-    byte_order = ">" if cloud.is_bigendian else "<"
-    for axis in "xyz":
-        fields = [field for field in cloud.fields if field.name == axis]
-        if len(fields) != 1 or fields[0].count != 1 or fields[0].datatype not in FLOAT_FIELDS:
-            raise ValueError(f"expected one scalar floating-point {axis} field")
-        field = fields[0]
-        dtype = np.dtype(byte_order + FLOAT_FIELDS[field.datatype])
-        end = field.offset + dtype.itemsize
-        occupied = set(range(field.offset, end))
-        if end > cloud.point_step or used & occupied:
-            raise ValueError("XYZ fields overlap or exceed the point stride")
-        used.update(occupied)
-        coordinates.append(np.ndarray(
-            (cloud.height, cloud.width), dtype=dtype, buffer=cloud.data,
-            strides=(cloud.row_step, cloud.point_step), offset=field.offset,
-        ))
-    return np.stack(coordinates, axis=-1).reshape(-1, 3)
+from forestpilot_sensors.points import read_xyz, xyz_cloud
 
 
 def filter_xyz(points, minimum, maximum, stride):
