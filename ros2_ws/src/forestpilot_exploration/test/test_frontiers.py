@@ -44,6 +44,8 @@ def test_standoff_is_reachable_and_excludes_the_disconnected_frontier():
     assert goal.gain > 0 and goal.distance_m == pytest.approx(len(goal.path) - 1)
     assert goal.path[0] == start and goal.path[-1] == snapshot.center(goal.cell)
     assert swept_clearance(snapshot, goal.path, 0.74, 20_000).code == CheckClearance.Response.CLEAR
+    continued = choose_observation(snapshot, goal.path[-1], 0.74, settings, preferred=goal).observation
+    assert continued and (continued.cell, continued.yaw) == (goal.cell, goal.yaw)
     alternative = choose_observation(snapshot, start, 0.74, settings, excluded={goal.cell})
     assert alternative.observation and alternative.observation.cell != goal.cell
 

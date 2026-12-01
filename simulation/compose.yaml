@@ -16,6 +16,7 @@ services:
       - ../scripts/phase4:/localization-checks:ro
       - ../scripts/phase5:/mapping-checks:ro
       - ../scripts/phase6:/clearance-checks:ro
+      - ../scripts/phase7:/exploration-checks:ro
     command: ["bash", "/checks/ros-sitl.sh"]
 
   sitl:

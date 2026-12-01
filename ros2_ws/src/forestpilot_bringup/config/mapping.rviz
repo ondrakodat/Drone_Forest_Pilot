@@ -60,6 +60,27 @@ Visualization Manager:
         Reliability Policy: Best Effort
         Durability Policy: Volatile
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Frontier groups
+      Topic:
+        Value: exploration/frontiers
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Depth: 1
+      Value: false
+    - Class: rviz_default_plugins/Path
+      Name: Preview route
+      Color: 76; 231; 140
+      Line Style: Billboards
+      Line Width: 0.04
+      Topic:
+        Value: exploration/preview_path
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Depth: 1
+      Value: false
     - Class: rviz_default_plugins/TF
       Name: Frames
       Frame Timeout: 1

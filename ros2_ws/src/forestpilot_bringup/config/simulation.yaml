@@ -48,6 +48,16 @@
     safety_margin_m: 0.10
     uncertainty_m: 0.05
     max_map_age_sec: 1.0
+/**/frontier_explorer:
+  ros__parameters:
+    map_frame: odom
+    vehicle_dimensions_m: [0.66, 0.66, 0.72]
+    safety_margin_m: 0.10
+    uncertainty_m: 0.05
+    sensor_range_m: 8.0
+    horizontal_fov_rad: 1.274
+    vertical_fov_rad: 1.013
+    sensor_offset_m: [0.13233, 0.0, 0.26078]
 /**/safety_supervisor:
   ros__parameters:
     required_inputs: [imu, localization]

@@ -168,7 +168,7 @@ def recover_path(snapshot, parents, start, goal):
     return route if route[0] == start else (start,) + route
 
 
-def choose_observation(snapshot, start, padding, settings, excluded=()):
+def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None):
     free = set(snapshot.indices(CellState.FREE))
     groups, faces = frontier_groups(snapshot, free)
     if not groups and snapshot.observed_count == prod(snapshot.size):
@@ -184,6 +184,7 @@ def choose_observation(snapshot, start, padding, settings, excluded=()):
                            key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
 
     allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded}
+    retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
     ranked = []
     viable_groups = set()
     for group_index, group in enumerate(candidates):
@@ -193,14 +194,18 @@ def choose_observation(snapshot, start, padding, settings, excluded=()):
                 if in_view(sensor, yaw, group.center, settings):
                     yield distances[cell] + 0.25 * dist(sensor, group.center), cell, yaw, sensor
 
-        for _, cell, yaw, sensor in nsmallest(settings.max_viewpoints, nearby()):
+        views = [(1, cell, yaw, sensor) for _, cell, yaw, sensor in nsmallest(settings.max_viewpoints, nearby())]
+        if retain:
+            yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
+            views.append((0, preferred.cell, yaw, sensor))
+        for priority, cell, yaw, sensor in views:
             gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
             if gain:
                 travel = distances[cell]
-                ranked.append((-gain / (1 + travel), travel, cell, group_index, yaw, gain))
+                ranked.append((priority, -gain / (1 + travel), travel, cell, group_index, yaw, gain))
 
     best = None
-    for _, travel, cell, index, yaw, gain in sorted(ranked):
+    for priority, _, travel, cell, index, yaw, gain in sorted(ranked):
         if index in viable_groups:
             continue
         route = recover_path(snapshot, parents, start, cell)
@@ -208,7 +213,8 @@ def choose_observation(snapshot, start, padding, settings, excluded=()):
             continue
         viable_groups.add(index)
         if best is None:
-            best = Observation(cell, candidates[index].center, yaw, route, travel, gain)
+            aim = preferred.aim if priority == 0 else candidates[index].center
+            best = Observation(cell, aim, yaw, route, travel, gain)
 
     unavailable = len(groups) - len(viable_groups)
     detail = "selected a verified observation pose" if best else "no reachable frontier viewpoint within the search limits"

@@ -35,6 +35,8 @@ def launch_core(context):
         nodes += (("forestpilot_mapping", "occupancy_mapper"),)
     if LaunchConfiguration("clearance").perform(context) == "true":
         nodes += (("forestpilot_safety", "clearance_server"),)
+    if LaunchConfiguration("exploration").perform(context) == "true":
+        nodes += (("forestpilot_exploration", "frontier_explorer"),)
 
     return [
         LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, odometry={odometry_topic}, parameters={config}"),
@@ -61,6 +63,7 @@ def generate_launch_description():
         DeclareLaunchArgument("perception", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("mapping", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("clearance", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("exploration", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("config", default_value="", description="Override the ROS parameter profile"),
         OpaqueFunction(function=launch_core),
     ])
