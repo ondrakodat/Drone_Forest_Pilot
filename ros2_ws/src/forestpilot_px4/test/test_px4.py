@@ -1,11 +1,11 @@
 import math
 
 import pytest
-from px4_msgs.msg import VehicleStatus
+from px4_msgs.msg import BatteryStatus, VehicleStatus
 
 from forestpilot_interfaces.msg import TrajectoryPoint, VehicleState
 from forestpilot_px4.setpoint import to_setpoint
-from forestpilot_px4.telemetry import STATUS_TOPIC, StatusTracker
+from forestpilot_px4.telemetry import STATUS_TOPIC, StatusTracker, normalize_battery
 
 
 def test_status_is_versioned_normalized_and_expires_on_repeat_or_silence():
@@ -44,3 +44,13 @@ def test_setpoint_converts_position_and_heading_from_aligned_enu():
     point.pose.position.x = float("inf")
     with pytest.raises(ValueError):
         to_setpoint(point, 1000)
+
+
+def test_battery_reports_only_valid_fractions():
+    message = BatteryStatus(connected=True, remaining=0.5, voltage_v=12.1)
+    output = normalize_battery(message)
+    assert output.present and output.percentage == 0.5 and output.voltage == pytest.approx(12.1)
+    message.remaining = -1.0
+    assert math.isnan(normalize_battery(message).percentage)
+    message.connected = False
+    assert not normalize_battery(message).present

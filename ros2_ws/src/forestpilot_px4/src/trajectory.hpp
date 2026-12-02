@@ -1,0 +1,84 @@
+#ifndef FORESTPILOT_PX4__TRAJECTORY_HPP_
+#define FORESTPILOT_PX4__TRAJECTORY_HPP_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+#include "forestpilot_interfaces/msg/navigation_permission.hpp"
+#include "forestpilot_interfaces/msg/trajectory_candidate.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "px4_msgs/msg/trajectory_setpoint.hpp"
+#include "px4_msgs/msg/vehicle_local_position.hpp"
+
+namespace forestpilot_px4
+{
+
+constexpr int64_t kNsPerSecond = 1'000'000'000;
+constexpr std::size_t kMaxSamples = 512;
+using Vector = std::array<double, 3>;
+
+template<typename Stamp>
+int64_t stamp_ns(const Stamp & stamp)
+{
+  if (stamp.nanosec >= kNsPerSecond) {
+    return -1;
+  }
+  return static_cast<int64_t>(stamp.sec) * kNsPerSecond + stamp.nanosec;
+}
+
+template<typename Coordinates>
+Vector ned_vector(const Coordinates & value)
+{
+  return {value.y, value.x, -value.z};
+}
+
+bool finite(const Vector & vector);
+double distance(const Vector & a, const Vector & b);
+
+struct Alignment
+{
+  double heading;
+  Vector translation;
+  std::array<uint8_t, 3> reset_counters;
+
+  static std::optional<Alignment> establish(
+    const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local);
+  Vector transform(const Vector & position) const;
+  bool consistent(
+    const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local,
+    double position_tolerance, double heading_tolerance) const;
+};
+
+struct Trajectory
+{
+  struct Sample
+  {
+    int64_t offset{};
+    Vector position{};
+    double yaw{};
+  };
+
+  uint64_t id{};
+  uint64_t revision{};
+  int64_t start{};
+  int64_t expiry{};
+  std::size_t count{};
+  std::array<Sample, kMaxSamples> samples{};
+
+  // Cache only the fields needed by the fixed-period setpoint loop.
+  bool load(
+    const forestpilot_interfaces::msg::TrajectoryCandidate & message, std::string_view frame);
+  bool includes(int64_t now) const;
+  bool allows(
+    const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+    int64_t now, int64_t receipt_age, int64_t max_age) const;
+  bool sample(
+    int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output) const;
+};
+
+}  // namespace forestpilot_px4
+
+#endif  // FORESTPILOT_PX4__TRAJECTORY_HPP_

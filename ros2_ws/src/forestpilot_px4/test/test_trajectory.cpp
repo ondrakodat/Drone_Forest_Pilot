@@ -1,0 +1,113 @@
+#include "trajectory.hpp"
+
+#include <cmath>
+#include <limits>
+
+#include "gtest/gtest.h"
+
+namespace forestpilot_px4
+{
+namespace
+{
+using Candidate = forestpilot_interfaces::msg::TrajectoryCandidate;
+using Permission = forestpilot_interfaces::msg::NavigationPermission;
+
+Candidate candidate()
+{
+  Candidate message;
+  message.header.set__frame_id("odom");
+  message.header.stamp.sec = 1;
+  message.expires_at.sec = 2;
+  message.trajectory_id = 10;
+  message.map_revision = 17;
+  message.points.resize(2);
+  message.points[0].pose.orientation.w = 1.0;
+  message.points[1].pose.orientation.w = -1.0;
+  message.points[1].time_from_start.sec = 1;
+  return message;
+}
+
+TEST(Trajectory, AlignsFramesAndInterpolatesAcrossQuaternionSigns)
+{
+  nav_msgs::msg::Odometry odometry;
+  odometry.pose.pose.position.set__x(1).set__y(2).set__z(3);
+  odometry.pose.pose.orientation.w = 1;
+  px4_msgs::msg::VehicleLocalPosition local;
+  local.set__x(6).set__y(4).set__z(-2).set__heading(0).set__xy_reset_counter(3);
+  const auto alignment = Alignment::establish(odometry, local);
+  ASSERT_TRUE(alignment);
+  ASSERT_TRUE(alignment->consistent(odometry, local, 0.1, 0.1));
+
+  auto message = candidate();
+  message.points[0].pose.position = odometry.pose.pose.position;
+  message.points[1].pose.position.set__x(2).set__y(2).set__z(3);
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(message, "odom"));
+  px4_msgs::msg::TrajectorySetpoint output;
+  ASSERT_TRUE(trajectory.sample(1'500'000'000, *alignment, output));
+  EXPECT_EQ(output.timestamp, 1'500'000u);
+  EXPECT_FLOAT_EQ(output.position[0], 6.5f);
+  EXPECT_FLOAT_EQ(output.position[1], 4.0f);
+  EXPECT_FLOAT_EQ(output.position[2], -2.0f);
+  EXPECT_NEAR(output.yaw, 0.0, 1e-6);
+  EXPECT_TRUE(std::isnan(output.velocity[0]));
+  EXPECT_TRUE(std::isnan(output.acceleration[0]));
+  EXPECT_FALSE(trajectory.sample(2'000'000'000, *alignment, output));
+  ++local.xy_reset_counter;
+  EXPECT_FALSE(alignment->consistent(odometry, local, 0.1, 0.1));
+}
+
+TEST(Trajectory, ValidatesBothLeaseClocksAndExactAuthority)
+{
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(candidate(), "odom"));
+  Permission lease;
+  lease.set__trajectory_id(10).set__map_revision(17).set__granted(true);
+  lease.header.frame_id = "odom";
+  lease.header.stamp.sec = 1;
+  lease.expires_at.set__sec(1).set__nanosec(200'000'000);
+  constexpr auto now = 1'100'000'000LL;
+  constexpr auto limit = 250'000'000LL;
+  EXPECT_TRUE(trajectory.allows(lease, "odom", now, 0, limit));
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, limit, limit));
+  EXPECT_FALSE(trajectory.allows(lease, "odom", 1'200'000'000, 0, limit));
+  EXPECT_FALSE(trajectory.allows(lease, "relative_map", now, 0, limit));
+  lease.expires_at.nanosec = 300'000'000;
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
+  lease.expires_at.nanosec = 200'000'000;
+  ++lease.map_revision;
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
+  --lease.map_revision;
+  ++lease.trajectory_id;
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
+  --lease.trajectory_id;
+  lease.granted = false;
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
+}
+
+TEST(Trajectory, RejectsInvalidOrUnboundedCandidateBeforeSampling)
+{
+  Trajectory trajectory;
+  auto message = candidate();
+  EXPECT_FALSE(trajectory.load(message, "map"));
+  message.points[0].time_from_start.nanosec = 1'000'000'000;
+  EXPECT_FALSE(trajectory.load(message, "odom"));
+  message.points[0].time_from_start.nanosec = 0;
+  message.points[1].linear_acceleration.x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(trajectory.load(message, "odom"));
+  message.points[1].linear_acceleration.x = 0;
+  message.points[1].pose.orientation.w = 2;
+  EXPECT_FALSE(trajectory.load(message, "odom"));
+  message.points[1].pose.orientation.w = 1;
+  message.expires_at.sec = 1;
+  message.expires_at.nanosec = 100;
+  EXPECT_FALSE(trajectory.load(message, "odom"));
+  message.expires_at.sec = 2;
+  ASSERT_TRUE(trajectory.load(message, "odom"));
+  message.points.resize(kMaxSamples + 1);
+  EXPECT_FALSE(trajectory.load(message, "odom"));
+  EXPECT_FALSE(trajectory.includes(1'100'000'000));
+}
+
+}  // namespace
+}  // namespace forestpilot_px4

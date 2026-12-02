@@ -11,7 +11,6 @@ from sensor_msgs.msg import BatteryState
 
 from forestpilot_health.relay import SECOND_NS, run_node, seconds_parameter
 from forestpilot_interfaces.msg import VehicleState
-from forestpilot_px4.command import versioned
 
 
 MODE = {
@@ -27,6 +26,13 @@ MODE = {
     VehicleStatus.NAVIGATION_STATE_AUTO_PRECLAND: VehicleState.MODE_LAND,
     VehicleStatus.NAVIGATION_STATE_AUTO_RTL: VehicleState.MODE_RETURN,
 }
+
+
+def versioned(topic, message):
+    version = message.MESSAGE_VERSION
+    return f"{topic}_v{version}" if version else topic
+
+
 STATUS_TOPIC = versioned("/fmu/out/vehicle_status", VehicleStatus)
 BATTERY_TOPIC = versioned("/fmu/out/battery_status", BatteryStatus)
 

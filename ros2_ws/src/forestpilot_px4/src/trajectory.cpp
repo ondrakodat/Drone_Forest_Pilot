@@ -1,0 +1,192 @@
+#include "trajectory.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace forestpilot_px4
+{
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+
+double wrap(double angle)
+{
+  return std::remainder(angle, 2 * kPi);
+}
+
+Vector rotate(const Vector & vector, double angle)
+{
+  const auto [north, east, down] = vector;
+  const auto sine = std::sin(angle);
+  const auto cosine = std::cos(angle);
+  return {cosine * north - sine * east, sine * north + cosine * east, down};
+}
+
+std::array<uint8_t, 3> resets(const px4_msgs::msg::VehicleLocalPosition & local)
+{
+  return {local.xy_reset_counter, local.z_reset_counter, local.heading_reset_counter};
+}
+
+std::optional<double> ned_yaw(const geometry_msgs::msg::Quaternion & q)
+{
+  const auto norm = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+  if (!std::isfinite(norm) || std::abs(norm - 1.0) > 0.02) {
+    return std::nullopt;
+  }
+  const auto sine = 2 * (q.w * q.z + q.x * q.y);
+  const auto cosine = 1 - 2 * (q.y * q.y + q.z * q.z);
+  if (std::abs(sine) + std::abs(cosine) < 1e-8) {
+    return std::nullopt;
+  }
+  return wrap(kPi / 2 - std::atan2(sine, cosine));
+}
+}  // namespace
+
+bool finite(const Vector & vector)
+{
+  return std::all_of(vector.begin(), vector.end(), [](double value) {return std::isfinite(value);});
+}
+
+double distance(const Vector & a, const Vector & b)
+{
+  return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+std::optional<Alignment> Alignment::establish(
+  const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local)
+{
+  const auto & linear = odometry.twist.twist.linear;
+  const auto & pose = odometry.pose.pose;
+  const auto yaw = ned_yaw(pose.orientation);
+  const Vector position = ned_vector(pose.position);
+  if (!yaw || !std::isfinite(local.heading) || !finite(position) ||
+    !finite({local.x, local.y, local.z}) ||
+    !(std::hypot(linear.x, linear.y, linear.z) <= 0.25) ||
+    !(std::hypot(local.vx, local.vy, local.vz) <= 0.25))
+  {
+    return std::nullopt;
+  }
+  const auto heading = wrap(local.heading - *yaw);
+  const auto rotated = rotate(position, heading);
+  return Alignment{
+    heading, {local.x - rotated[0], local.y - rotated[1], local.z - rotated[2]}, resets(local)};
+}
+
+Vector Alignment::transform(const Vector & position) const
+{
+  auto target = rotate(position, heading);
+  for (std::size_t axis = 0; axis < target.size(); ++axis) {
+    target[axis] += translation[axis];
+  }
+  return target;
+}
+
+bool Alignment::consistent(
+  const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local,
+  double position_tolerance, double heading_tolerance) const
+{
+  const auto & pose = odometry.pose.pose;
+  const auto yaw = ned_yaw(pose.orientation);
+  return yaw && reset_counters == resets(local) &&
+         distance(transform(ned_vector(pose.position)), {local.x, local.y, local.z}) <=
+         position_tolerance &&
+         std::abs(wrap(*yaw + heading - local.heading)) <= heading_tolerance;
+}
+
+bool Trajectory::load(
+  const forestpilot_interfaces::msg::TrajectoryCandidate & message, std::string_view frame)
+{
+  count = 0;
+  const auto start_ns = stamp_ns(message.header.stamp);
+  const auto expiry_ns = stamp_ns(message.expires_at);
+  if (frame.empty() || message.header.frame_id != frame || message.trajectory_id == 0 ||
+    message.map_revision == 0 || start_ns <= 0 || expiry_ns <= start_ns ||
+    message.points.size() < 2 || message.points.size() > samples.size())
+  {
+    return false;
+  }
+
+  int64_t previous = -1;
+  for (std::size_t index = 0; index < message.points.size(); ++index) {
+    const auto & point = message.points[index];
+    const auto offset = stamp_ns(point.time_from_start);
+    const auto position = ned_vector(point.pose.position);
+    const auto yaw = ned_yaw(point.pose.orientation);
+    if (offset <= previous || (index == 0 && offset != 0) || !yaw ||
+      !finite(position) || !finite(ned_vector(point.linear_velocity)) ||
+      !finite(ned_vector(point.linear_acceleration)))
+    {
+      return false;
+    }
+    samples[index] = {offset, position, *yaw};
+    previous = offset;
+  }
+  if (start_ns + previous > expiry_ns) {
+    return false;
+  }
+  id = message.trajectory_id;
+  revision = message.map_revision;
+  start = start_ns;
+  expiry = expiry_ns;
+  count = message.points.size();
+  return true;
+}
+
+bool Trajectory::includes(int64_t now) const
+{
+  return count >= 2 && start <= now && now < start + samples[count - 1].offset;
+}
+
+bool Trajectory::allows(
+  const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+  int64_t now, int64_t receipt_age, int64_t max_age) const
+{
+  const auto issued = stamp_ns(lease.header.stamp);
+  const auto deadline = stamp_ns(lease.expires_at);
+  return includes(now) && lease.granted && lease.trajectory_id == id &&
+         lease.map_revision == revision && lease.header.frame_id == frame &&
+         0 < issued && issued <= now && now < deadline && deadline - issued <= max_age &&
+         0 <= receipt_age && receipt_age < max_age && deadline <= expiry;
+}
+
+bool Trajectory::sample(
+  int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output) const
+{
+  if (!includes(now)) {
+    return false;
+  }
+  const auto elapsed = now - start;
+  const auto next = std::upper_bound(
+    samples.begin(), samples.begin() + count, elapsed,
+    [](int64_t time, const Sample & value) {return time < value.offset;});
+  const auto & first = *(next - 1);
+  const auto fraction = static_cast<double>(elapsed - first.offset) /
+    static_cast<double>(next->offset - first.offset);
+  Vector position{};
+  for (std::size_t axis = 0; axis < position.size(); ++axis) {
+    position[axis] = first.position[axis] + fraction * (next->position[axis] - first.position[axis]);
+  }
+  const auto target = alignment.transform(position);
+  const auto yaw = wrap(first.yaw + fraction * wrap(next->yaw - first.yaw) + alignment.heading);
+  for (double value : target) {
+    if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
+      return false;
+    }
+  }
+  if (!std::isfinite(yaw)) {
+    return false;
+  }
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  output.timestamp = static_cast<uint64_t>(now / 1000);
+  output.position = {
+    static_cast<float>(target[0]), static_cast<float>(target[1]), static_cast<float>(target[2])};
+  output.yaw = static_cast<float>(yaw);
+  output.velocity.fill(nan);
+  output.acceleration.fill(nan);
+  output.jerk.fill(nan);
+  output.yawspeed = nan;
+  return true;
+}
+
+}  // namespace forestpilot_px4
