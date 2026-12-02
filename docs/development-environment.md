@@ -260,3 +260,17 @@ PX4 adapter checks passed as well.
 | RViz | The controlled corridor rendered both frontier centroids, the observation arrow and the preview route using the mapping view's frontier displays. |
 
 [Reproduce the exploration checks](../simulation/README.md#verify-frontier-exploration)
+
+## Phase 8 path planning verification
+
+On 2026-12-02, all 11 packages built under ROS 2 Jazzy and 42 tests passed.
+The existing core, Gazebo bridges and PX4 adapter checks passed.
+
+| Check | Result |
+| --- | --- |
+| Global search | A* found a known-free detour through an opening above the straight route. The unit tests also covered a narrow opening at the padding limit, unknown space and deterministic search limits. |
+| Local trajectory | The ROS fixture checked the initial velocity rotated from `base_link`, increasing sample timestamps, speed and acceleration limits, and a stop at the local endpoint. The independent clearance service accepted the same candidate ID and map revision. |
+| Rejection and recovery | An unknown wall and an obstacle in the stopping corridor revoked the candidate. A new localization pose rebuilt the route. Excess uncertainty, input expiry, simulation clock rewind and goal cancellation withdrew the previous output. Fresh inputs restored proposals after recovery. |
+| Live Gazebo | The planner launched with the medium-density forest. The stationary X500 lacked a fully observed start envelope, so exploration withheld the goal and the planner retained a zero trajectory ID. The controlled ROS fixture exercised successful proposals. |
+
+[Reproduce the planning checks](../simulation/README.md#verify-path-planning)

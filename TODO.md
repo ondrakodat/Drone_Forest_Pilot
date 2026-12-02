@@ -689,36 +689,36 @@ withheld an unsafe target when the start envelope lacked observed free space.
 
 Start with A* over a 3D occupancy representation.
 
-- [ ] Define 3D grid neighbors.
-- [ ] Implement 3D A*.
-- [ ] Define heuristic.
-- [ ] Define traversal cost.
-- [ ] Reject occupied cells.
-- [ ] Reject unobserved cells for ordinary transit.
-- [ ] Account for vehicle clearance.
-- [ ] Return a sequence of valid waypoints.
-- [ ] Implement planner tests.
+- [x] Define 3D grid neighbors.
+- [x] Implement 3D A*.
+- [x] Define heuristic.
+- [x] Define traversal cost.
+- [x] Reject occupied cells.
+- [x] Reject unobserved cells for ordinary transit.
+- [x] Account for vehicle clearance.
+- [x] Return a sequence of valid waypoints.
+- [x] Implement planner tests.
 
 ## 13.2 Local planner
 
-- [ ] Implement local planning region.
-- [ ] Generate candidate trajectories.
-- [ ] Evaluate collision clearance.
-- [ ] Evaluate movement constraints.
-- [ ] Account for vehicle velocity.
-- [ ] Account for acceleration limits.
-- [ ] Select a valid trajectory.
-- [ ] Replan when obstacles or localization change.
+- [x] Implement local planning region.
+- [x] Generate candidate trajectories.
+- [x] Evaluate collision clearance.
+- [x] Evaluate movement constraints.
+- [x] Account for vehicle velocity.
+- [x] Account for acceleration limits.
+- [x] Select a valid trajectory.
+- [x] Replan when obstacles or localization change.
 
 ## 13.3 Trajectory validation
 
-- [ ] Validate trajectory timestamps.
-- [ ] Validate velocity constraints.
-- [ ] Validate acceleration constraints.
-- [ ] Validate occupied-space clearance.
-- [ ] Validate sensor coverage and known-free-space requirements.
-- [ ] Reject invalid trajectories.
-- [ ] Publish planning diagnostics.
+- [x] Validate trajectory timestamps.
+- [x] Validate velocity constraints.
+- [x] Validate acceleration constraints.
+- [x] Validate occupied-space clearance.
+- [x] Validate sensor coverage and known-free-space requirements.
+- [x] Reject invalid trajectories.
+- [x] Publish planning diagnostics.
 
 Future evaluation:
 
@@ -730,6 +730,12 @@ Future evaluation:
 Acceptance criteria:
 
 The planner must return valid paths through known free space and reject paths that intersect occupied or insufficiently observed space.
+
+Phase 8 acceptance passed. The controlled ROS fixture found a vertical
+detour, produced a timed local candidate accepted by independent clearance
+and withdrew candidates for blocked or expired inputs. The planner also
+launched with the disarmed X500 in Gazebo.
+[Verification record](docs/development-environment.md#phase-8-path-planning-verification)
 
 ---
 

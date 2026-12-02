@@ -106,6 +106,14 @@ consuming them in a fusion or mapping buffer.
 
 ## Mapping and planning interfaces
 
+The optional `path_planner` uses `mapping/occupancy`, `exploration/target`,
+`localization/odometry` and `health/localization`. It publishes the global
+route on `planning/global_path`, a timed local proposal on
+`planning/candidate` and the outcome on `planning/status` and
+`planning/diagnostics`. A zero trajectory ID and empty samples withdraw a
+proposal. Candidate identity and occupancy revision are the join keys for
+the independent clearance check. [Planning decision](../decisions/ADR-007-path-planning.md)
+
 The occupancy mapper consumes `sensors/depth/points` and
 `health/localization`. It integrates a fresh optical cloud only when the
 localization report is valid and TF2 resolves the camera in the map frame

@@ -24,9 +24,11 @@ flowchart TD
     exploration --> interfaces
     exploration --> health
     exploration --> mapping
-    exploration --> safety
     planning --> interfaces
+    planning --> mapping
     safety --> interfaces
+    safety --> mapping
+    safety --> planning
     px4 --> interfaces
     px4 --> health
     px4 --> px4_msgs

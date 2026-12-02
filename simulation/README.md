@@ -199,6 +199,31 @@ ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p
 python3 scripts/phase7/check-exploration.py fixture
 ```
 
+## Verify path planning
+
+The forest Compose setup starts the planner alongside mapping, clearance and
+exploration. For native bringup, pass `planning:=true` to the core launch
+with those inputs. The planner publishes a route on
+`/forestpilot/planning/global_path`, a timed local proposal on
+`/forestpilot/planning/candidate` and the reason for the current state on
+`/forestpilot/planning/status`.
+
+```bash
+ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /forestpilot/planning/status
+```
+
+In a separate ROS domain with the workspace sourced, run these commands
+in three terminals. The controlled map exercises both a successful
+vertical detour and cases where an existing proposal must be withdrawn.
+
+```bash
+ros2 run forestpilot_planning path_planner --ros-args -r __ns:=/forestpilot -p use_sim_time:=true
+ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p use_sim_time:=true
+python3 scripts/phase8/check-planning.py
+```
+
+[Route, timing and clearance design](../docs/decisions/ADR-007-path-planning.md)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream
