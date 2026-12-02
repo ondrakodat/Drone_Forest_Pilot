@@ -151,7 +151,8 @@ bool Trajectory::allows(
 }
 
 bool Trajectory::sample(
-  int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output) const
+  int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
+  Vector * velocity) const
 {
   if (!includes(now)) {
     return false;
@@ -165,7 +166,11 @@ bool Trajectory::sample(
     static_cast<double>(next->offset - first.offset);
   Vector position{};
   for (std::size_t axis = 0; axis < position.size(); ++axis) {
-    position[axis] = first.position[axis] + fraction * (next->position[axis] - first.position[axis]);
+    const auto delta = next->position[axis] - first.position[axis];
+    position[axis] = first.position[axis] + fraction * delta;
+    if (velocity) {
+      (*velocity)[axis] = delta * kNsPerSecond / (next->offset - first.offset);
+    }
   }
   const auto target = alignment.transform(position);
   const auto yaw = wrap(first.yaw + fraction * wrap(next->yaw - first.yaw) + alignment.heading);
@@ -187,6 +192,19 @@ bool Trajectory::sample(
   output.jerk.fill(nan);
   output.yawspeed = nan;
   return true;
+}
+
+bool Trajectory::continuous_with(
+  const Trajectory & next, int64_t now, const Alignment & alignment) const
+{
+  px4_msgs::msg::TrajectorySetpoint outgoing, incoming;
+  Vector outgoing_velocity, incoming_velocity;
+  return revision == next.revision && id < next.id && sample(now, alignment, outgoing, &outgoing_velocity) &&
+         next.sample(now, alignment, incoming, &incoming_velocity) &&
+         distance({outgoing.position[0], outgoing.position[1], outgoing.position[2]},
+                  {incoming.position[0], incoming.position[1], incoming.position[2]}) <= 0.1 &&
+         std::abs(wrap(incoming.yaw - outgoing.yaw)) <= 0.1 &&
+         distance(outgoing_velocity, incoming_velocity) <= 0.2;
 }
 
 }  // namespace forestpilot_px4

@@ -1,7 +1,7 @@
 """Verify navigation prerequisites, issue leases and request safe vehicle modes."""
 
 from dataclasses import dataclass, fields
-from math import dist, hypot, isfinite, sqrt
+from math import atan2, dist, hypot, isfinite, remainder, sqrt, tau
 from time import time_ns
 
 from nav_msgs.msg import Odometry
@@ -33,8 +33,41 @@ class Received:
     steady: int
 
 
+@dataclass
+class ClearanceWindow:
+    proof: Received | None = None
+    in_flight: Received | None = None
+
+    def reset(self, client):
+        if self.in_flight is not None:
+            client.remove_pending_request(self.in_flight.value)
+            self.in_flight.value.cancel()
+        self.proof = self.in_flight = None
+
+
 def xyz(vector):
     return vector.x, vector.y, vector.z
+
+
+def yaw(quaternion):
+    x, y, z, w = (*xyz(quaternion), quaternion.w)
+    norm = x * x + y * y + z * z + w * w
+    return atan2(2 * (w * z + x * y), norm - 2 * (y * y + z * z))
+
+
+def setpoint_at(candidate, now):
+    elapsed = now - stamp_ns(candidate.header.stamp)
+    for first, last in zip(candidate.points, candidate.points[1:]):
+        low, high = stamp_ns(first.time_from_start), stamp_ns(last.time_from_start)
+        if low <= elapsed < high:
+            fraction = (elapsed - low) / (high - low)
+            start = xyz(first.pose.position)
+            delta = tuple(b - a for a, b in zip(start, xyz(last.pose.position)))
+            position = tuple(a + fraction * d for a, d in zip(start, delta))
+            velocity = tuple(d * SECOND_NS / (high - low) for d in delta)
+            heading = yaw(first.pose.orientation)
+            return position, velocity, heading + fraction * remainder(yaw(last.pose.orientation) - heading, tau)
+    return None
 
 
 class NavigationGuard:
@@ -81,6 +114,7 @@ class NavigationGuard:
         if not self.critical < self.low <= 1:
             raise ValueError("battery thresholds require 0 < critical < low <= 1")
         self.require_battery = node.declare_parameter("require_battery", False).value
+        self.allow_handoff = node.declare_parameter("allow_handoff", False).value
         self.battery_seen = False
         self.last_armed = False
         self.latest_revision = self.latest_candidate = 0
@@ -88,7 +122,9 @@ class NavigationGuard:
         self.map_error = "map is unavailable"
         self.trajectory_error = "candidate is unavailable"
         self.samples = {}
-        self.proof = self.in_flight = None
+        self.clearance_window = ClearanceWindow()
+        self.successor_window = ClearanceWindow()
+        self.successor = self.handoff_planner = self.active_planner = None
         self.request = None
         self.request_counter = 0
         self.permission = node.create_publisher(NavigationPermission, "safety/navigation_permission", 5)
@@ -97,6 +133,8 @@ class NavigationGuard:
         retained = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         node.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained)
         node.create_subscription(TrajectoryCandidate, "planning/candidate", self.receive_candidate, retained)
+        if self.allow_handoff:
+            node.create_subscription(TrajectoryCandidate, "planning/successor", self.receive_successor, 1)
         node.create_subscription(NavigationStatus, "planning/status", self.receiver("planner"), retained)
         node.create_subscription(VehicleState, "vehicle/state", self.receiver("vehicle"), 5)
         node.create_subscription(Odometry, "localization/odometry", self.receiver("odometry"), qos_profile_sensor_data)
@@ -144,13 +182,14 @@ class NavigationGuard:
 
     def receive_candidate(self, msg):
         identity = msg.trajectory_id
-        if identity and identity < self.latest_candidate:
-            return
-        if identity and identity == self.latest_candidate:
-            if self.candidate is not None and self.candidate.value != msg:
+        if identity and self.candidate is not None and identity == self.candidate.value.trajectory_id:
+            if self.candidate.value != msg:
                 self.candidate = None
                 self.trajectory_error = "content changed under the same trajectory identity"
-                self.reset_proof()
+                self.clearance_window.reset(self.clearance)
+                self.clear_successor()
+            return
+        if identity and identity <= self.latest_candidate:
             return
         if identity:
             self.latest_candidate = identity
@@ -158,20 +197,34 @@ class NavigationGuard:
         else:
             self.candidate = None
             self.trajectory_error = "candidate was withdrawn"
-        self.reset_proof()
+        self.clearance_window.reset(self.clearance)
+        self.handoff_planner = None
+        self.clear_successor()
 
-    def reset_proof(self):
-        if self.in_flight is not None:
-            self.clearance.remove_pending_request(self.in_flight.value)
-            self.in_flight.value.cancel()
-        self.in_flight = self.proof = None
+    def clear_successor(self):
+        self.successor = None
+        self.successor_window.reset(self.clearance)
+
+    def receive_successor(self, msg):
+        if msg.trajectory_id == 0:
+            self.clear_successor()
+        elif self.candidate is not None and msg.trajectory_id > self.latest_candidate:
+            self.latest_candidate = msg.trajectory_id
+            self.clear_successor()
+            if msg.map_revision == self.candidate.value.map_revision:
+                self.successor = self.received(msg)
+        elif self.successor is not None and self.successor.value.trajectory_id == msg.trajectory_id:
+            if self.successor.value != msg:
+                self.clear_successor()
 
     def reset_epoch(self):
         self.samples.clear()
         self.map = self.candidate = None
         self.map_error = "map is unavailable after a clock reset"
         self.trajectory_error = "candidate is unavailable after a clock reset"
-        self.reset_proof()
+        self.clearance_window.reset(self.clearance)
+        self.clear_successor()
+        self.handoff_planner = self.active_planner = None
         self.request = None
 
     @staticmethod
@@ -263,32 +316,62 @@ class NavigationGuard:
             return f"candidate envelope rejected: {sweep.detail}"
         return ""
 
-    def independent_proof(self, candidate, now, steady_now):
-        if self.in_flight is not None:
-            future = self.in_flight.value
-            if steady_now - self.in_flight.steady >= self.proof_age:
-                self.reset_proof()
+    def independent_proof(self, candidate, now, steady_now, window):
+        if window.in_flight is not None:
+            future = window.in_flight.value
+            if steady_now - window.in_flight.steady >= self.proof_age:
+                window.reset(self.clearance)
             elif future.done():
-                self.proof = (Received(future.result(), steady_now)
-                              if not future.cancelled() and future.exception() is None else None)
-                self.in_flight = None
-        proof = self.proof
+                window.proof = (Received(future.result(), steady_now)
+                                if not future.cancelled() and future.exception() is None else None)
+                window.in_flight = None
+        proof = window.proof
         if (proof is not None and (proof.value is None or not self.fresh(
             proof, stamp_ns(proof.value.checked_at), now, steady_now, self.proof_age,
         ))):
-            self.proof = proof = None
+            window.proof = proof = None
         refresh_due = proof is None or max(
             now - stamp_ns(proof.value.checked_at), steady_now - proof.steady,
         ) >= self.proof_age - self.lease
-        if refresh_due and self.in_flight is None and self.clearance.service_is_ready():
+        if refresh_due and window.in_flight is None and self.clearance.service_is_ready():
             future = self.clearance.call_async(CheckClearance.Request(candidate=candidate))
-            self.in_flight = Received(future, steady_now)
+            window.in_flight = Received(future, steady_now)
         if proof is not None and proof.value.result != CLEAR:
             return None, proof.value.detail or "independent clearance rejected the candidate"
         if proof is not None and (proof.value.trajectory_id != candidate.trajectory_id
                                   or proof.value.map_revision != candidate.map_revision):
             return None, "independent clearance belongs to a different candidate or map"
         return (proof.value, "") if proof is not None else (None, "waiting for independent clearance")
+
+    def try_successor(self, candidate, snapshot, odometry, now, steady_now):
+        staged = self.successor
+        if staged is None:
+            return None
+        next_candidate = staged.value
+        if not self.fresh(staged, stamp_ns(next_candidate.header.stamp), now, steady_now, self.candidate_age):
+            self.clear_successor()
+            return None
+        planner = NavigationStatus(header=next_candidate.header, state=NavigationStatus.CANDIDATE_READY,
+                                   map_revision=next_candidate.map_revision, trajectory_id=next_candidate.trajectory_id)
+        if self.verify_trajectory(next_candidate, snapshot, planner, odometry, now):
+            self.clear_successor()
+            return None
+        outgoing, incoming = setpoint_at(candidate, now), setpoint_at(next_candidate, now)
+        if (outgoing is None or incoming is None or dist(outgoing[0], incoming[0]) > 0.1
+                or dist(outgoing[1], incoming[1]) > 0.2 or abs(remainder(outgoing[2] - incoming[2], tau)) > 0.1
+                or swept_clearance(snapshot, (outgoing[0], incoming[0]), odometry[3], self.max_checks).code != CLEAR):
+            self.clear_successor()
+            return None
+        proof, _ = self.independent_proof(next_candidate, now, steady_now, self.successor_window)
+        if proof is None:
+            return None
+
+        self.clearance_window.reset(self.clearance)
+        self.candidate, self.successor = staged, None
+        self.clearance_window, self.successor_window = self.successor_window, ClearanceWindow()
+        self.active_planner = self.received(planner)
+        self.handoff_planner = candidate.trajectory_id, self.active_planner
+        return next_candidate, proof
 
     def check(self, now, steady_now, input_faults):
         faults = dict(input_faults)
@@ -297,10 +380,19 @@ class NavigationGuard:
         elif not self.fresh(self.map, self.map.value.stamp, now, steady_now, self.map_age):
             faults["map"] = "map is stale or future-dated"
         planner = self.sample("planner", now, steady_now, self.status_age)
+        self.active_planner = self.samples.get("planner")
         if planner is None:
             faults["planner"] = "planner report missing or expired"
         elif planner.state not in (NavigationStatus.CANDIDATE_READY, NavigationStatus.EXECUTING):
             faults["planner"] = f"planner has no ready candidate ({planner.detail})"
+        elif (self.handoff_planner is not None and self.candidate is not None
+              and planner.trajectory_id == self.handoff_planner[0]
+              and self.fresh(self.handoff_planner[1], stamp_ns(self.handoff_planner[1].value.header.stamp),
+                             now, steady_now, self.status_age)):
+            self.active_planner = self.handoff_planner[1]
+            planner = self.active_planner.value
+        else:
+            self.handoff_planner = None
         vehicle, active, stopped, emergency = self.vehicle_condition(now, steady_now)
         if vehicle is None:
             faults["communication"] = "vehicle link missing, expired or disconnected"
@@ -333,11 +425,16 @@ class NavigationGuard:
                 if reason:
                     faults["trajectory"] = reason
         if not faults:
-            proof, detail = self.independent_proof(candidate, now, steady_now)
+            proof, detail = self.independent_proof(candidate, now, steady_now, self.clearance_window)
             if detail:
                 faults["clearance"] = detail
+            elif active and self.machine.state == SafetyStatus.NORMAL:
+                handoff = self.try_successor(candidate, self.map.value, odometry, now, steady_now)
+                if handoff is not None:
+                    candidate, proof = handoff
         else:
-            self.reset_proof()
+            self.clearance_window.reset(self.clearance)
+            self.clear_successor()
 
         state = self.machine.step(steady_now, faulty=bool(faults), emergency=emergency, active=active, stopped=stopped)
         if state == SafetyStatus.EMERGENCY:
@@ -348,9 +445,10 @@ class NavigationGuard:
         samples = (
             (self.map, self.map.value.stamp, self.map_age),
             (self.candidate, stamp_ns(self.candidate.value.header.stamp), self.candidate_age),
-            (self.proof, stamp_ns(self.proof.value.checked_at), self.proof_age),
+            (self.clearance_window.proof, stamp_ns(self.clearance_window.proof.value.checked_at), self.proof_age),
+            (self.active_planner, stamp_ns(self.active_planner.value.header.stamp), self.status_age),
         )
-        ages = {"vehicle": self.status_age, "planner": self.status_age, "odometry": self.odom_age}
+        ages = {"vehicle": self.status_age, "odometry": self.odom_age}
         if self.require_battery or self.battery_seen:
             ages["battery"] = self.battery_age
         stamped = (

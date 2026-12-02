@@ -144,6 +144,7 @@ public:
     clock_age_ = duration("clock_timeout_sec", 0.35);
     command_age_ = duration("command_timeout_sec", 4.0);
     prime_timeout_ = duration("prime_timeout_sec", 8.0);
+    allow_handoff_ = declare_parameter<bool>("allow_handoff", false);
 
     diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "vehicle/offboard/diagnostics", 10);
@@ -170,6 +171,11 @@ public:
     subscriptions_.push_back(create_subscription<Candidate>(
       "planning/candidate", rclcpp::QoS(1).transient_local(),
       [this](const Candidate::ConstSharedPtr message) {receive_candidate(message);}));
+    if (allow_handoff_) {
+      subscriptions_.push_back(create_subscription<Candidate>(
+        "planning/successor", rclcpp::QoS(1),
+        [this](const Candidate::ConstSharedPtr message) {receive_successor(message);}));
+    }
     subscriptions_.push_back(create_subscription<Permission>(
       "safety/navigation_permission", 5,
       [this](const Permission::ConstSharedPtr message) {receive_permission(message);}));
@@ -236,26 +242,60 @@ private:
     if (!id) {
       trajectory_.count = 0;
       candidate_.reset();
+      clear_successor();
       if (owns_mode_) {
         abort("matching navigation permission was lost or expired", now().nanoseconds());
       }
     } else if (id > latest_candidate_) {
       latest_candidate_ = id;
+      clear_successor();
       candidate_ = trajectory_.load(*message, frame_) ? std::move(message) : nullptr;
-    } else if (id == latest_candidate_ && candidate_ && *candidate_ != *message) {
+    } else if (candidate_ && id == candidate_->trajectory_id && *candidate_ != *message) {
       trajectory_.count = 0;
       candidate_.reset();
+      clear_successor();
       if (owns_mode_) {
         abort("trajectory content changed under the same identity", now().nanoseconds());
       }
     }
   }
 
+  void receive_successor(Candidate::ConstSharedPtr message)
+  {
+    if (!owns_mode_ || !session_ || !candidate_) {
+      return;
+    }
+    const auto id = message->trajectory_id;
+    if (id == 0) {
+      clear_successor();
+    } else if (id > latest_candidate_) {
+      latest_candidate_ = id;
+      successor_ = successor_trajectory_.load(*message, frame_) ? std::move(message) : nullptr;
+    } else if (successor_ && id == successor_->trajectory_id && *successor_ != *message) {
+      clear_successor();
+    }
+  }
+
   void receive_permission(Permission::ConstSharedPtr message)
   {
     const auto stamp = stamp_ns(message->header.stamp);
+    if (allow_handoff_ && owns_mode_ && message->granted && candidate_ &&
+      message->trajectory_id > candidate_->trajectory_id)
+    {
+      if ((!successor_permission_.message || stamp > successor_permission_.stamp) &&
+        (!permission_.message || stamp >= permission_.stamp))
+      {
+        successor_permission_.store(std::move(message), stamp);
+      }
+      return;
+    }
     if (permission_.message &&
       (stamp < permission_.stamp || (stamp == permission_.stamp && message->granted)))
+    {
+      return;
+    }
+    if (allow_handoff_ && message->granted && candidate_ &&
+      message->trajectory_id < candidate_->trajectory_id)
     {
       return;
     }
@@ -264,6 +304,29 @@ private:
     if (revoked && owns_mode_) {
       abort("matching navigation permission was lost or expired", now().nanoseconds());
     }
+  }
+
+  void clear_successor()
+  {
+    successor_.reset();
+    successor_trajectory_.count = 0;
+    successor_permission_ = {};
+  }
+
+  void try_handoff(int64_t tick, int64_t steady)
+  {
+    if (!successor_ || !successor_permission_.message || !authorized(tick, steady) ||
+      !successor_trajectory_.allows(*successor_permission_.message, frame_, tick,
+        steady - successor_permission_.received, lease_age_) ||
+      !trajectory_.continuous_with(successor_trajectory_, tick, session_->alignment))
+    {
+      return;
+    }
+    trajectory_ = successor_trajectory_;
+    candidate_ = std::move(successor_);
+    permission_ = std::move(successor_permission_);
+    clear_successor();
+    report("handoff", "accepted continuous trajectory successor", tick, trajectory_.id, kOffboard);
   }
 
   void receive_response(Response::ConstSharedPtr message)
@@ -393,6 +456,7 @@ private:
 
   void abort(const char * detail, int64_t tick)
   {
+    clear_successor();
     if (session_) {
       report("inhibited", detail, tick, session_->identity, kOffboard, true);
       session_.reset();
@@ -532,6 +596,9 @@ private:
     if (!session_->alignment.consistent(*odometry, *local, alignment_error_, heading_error_)) {
       return "PX4 local frame reset or alignment changed";
     }
+    if (allow_handoff_ && owns_mode_ && status.nav_state == kOffboard && !pending_) {
+      try_handoff(tick, steady);
+    }
     if (!owns_mode_ && steady - session_->started_steady > prime_timeout_) {
       return "Offboard priming deadline expired";
     }
@@ -611,11 +678,15 @@ private:
   Latest<Response> response_;
   Candidate::ConstSharedPtr candidate_;
   Trajectory trajectory_;
+  Candidate::ConstSharedPtr successor_;
+  Trajectory successor_trajectory_;
+  Latest<Permission> successor_permission_;
   std::optional<Session> session_;
   std::optional<ModeCommand> pending_;
   uint64_t latest_candidate_{}, latest_request_{}, sent_request_{}, last_session_{}, last_output_{};
   int64_t last_ros_{}, clock_advanced_{};
   bool owns_mode_{false};
+  bool allow_handoff_{false};
   std::atomic<bool> epoch_changed_{false};
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
   rclcpp::Publisher<Heartbeat>::SharedPtr heartbeat_;

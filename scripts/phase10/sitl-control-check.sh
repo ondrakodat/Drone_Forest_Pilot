@@ -24,6 +24,10 @@ safety="$(ros2 pkg prefix forestpilot_safety)/lib/forestpilot_safety"
 adapter="$(ros2 pkg prefix forestpilot_px4)/lib/forestpilot_px4"
 shared=(--ros-args -r __ns:=/forestpilot/verification -p use_sim_time:=true)
 odometry=(-r localization/odometry:=/forestpilot/localization/odometry)
+handoff=false
+if [[ $check == handoff ]]; then
+    handoff=true
+fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" \
     -r health/imu:=/forestpilot/health/imu \
@@ -31,12 +35,12 @@ odometry=(-r localization/odometry:=/forestpilot/localization/odometry)
     -r vehicle/battery:=/forestpilot/vehicle/battery -p enforce_navigation:=true \
     -p 'required_inputs:=[localization]' -p 'navigation_inputs:=[imu]' \
     -p max_candidate_age_sec:=20.0 -p max_map_age_sec:=20.0 -p max_battery_age_sec:=10.0 \
-    -p response_timeout_sec:=4.0 \
+    -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     >"$logs/safety.log" 2>&1 &
 pids+=("$!")
 "$safety/clearance_server" "${shared[@]}" -p max_map_age_sec:=20.0 >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
-"$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" >"$logs/offboard.log" 2>&1 &
+"$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" -p "allow_handoff:=$handoff" >"$logs/offboard.log" 2>&1 &
 offboard=$!
 pids+=("$offboard")
 

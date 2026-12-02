@@ -49,6 +49,19 @@ def gcs_heartbeat(sequence):
     return bytes((0xFE,)) + header + payload + pack("<H", crc)
 
 
+def trajectory_point(sample):
+    x, y, z = sample.position
+    qx, qy, qz, qw = sample.orientation
+    vx, vy, vz = sample.velocity
+    ax, ay, az = sample.acceleration
+    return TrajectoryPoint(
+        time_from_start=Duration(nanoseconds=sample.elapsed_ns).to_msg(),
+        pose=Pose(position=Point(x=x, y=y, z=z), orientation=Quaternion(x=qx, y=qy, z=qz, w=qw)),
+        linear_velocity=Vector3(x=vx, y=vy, z=vz),
+        linear_acceleration=Vector3(x=ax, y=ay, z=az),
+    )
+
+
 class Fixture:
     def __init__(self, node, gcs):
         self.node = node
@@ -205,7 +218,7 @@ class Fixture:
         accepted = (VehicleCommand.VEHICLE_CMD_DO_SET_MODE, VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, 1)
         return sent and accepted in self.acknowledgements[since_ack:]
 
-    def candidate(self, distance):
+    def candidate(self, distance, *, settle_ns=900_000_000):
         self.identity += 1
         header = self.header()
         self.map.publish(self.corridor())
@@ -219,15 +232,8 @@ class Fixture:
         target = (location[0] + distance, location[1], location[2])
         motion = rest_to_rest(hold, target, rotation, MotionLimits(), slots=100)
         final = motion[-1]
-        settle = Sample(final.elapsed_ns + 900_000_000, target, rotation, zero, zero)
-        points = [TrajectoryPoint(
-            time_from_start=Duration(nanoseconds=item.elapsed_ns).to_msg(),
-            pose=Pose(position=Point(x=item.position[0], y=item.position[1], z=item.position[2]),
-                      orientation=Quaternion(x=item.orientation[0], y=item.orientation[1],
-                                             z=item.orientation[2], w=item.orientation[3])),
-            linear_velocity=Vector3(x=item.velocity[0], y=item.velocity[1], z=item.velocity[2]),
-            linear_acceleration=Vector3(x=item.acceleration[0], y=item.acceleration[1], z=item.acceleration[2]),
-        ) for item in (first, hold, *motion, settle)]
+        settle = Sample(final.elapsed_ns + settle_ns, target, rotation, zero, zero)
+        points = [trajectory_point(sample) for sample in (first, hold, *motion, settle)]
         self.play(points, header)
         return location
 
@@ -391,6 +397,68 @@ class FollowFixture(Fixture):
               f"loss_to_inhibited_ms={(self.inhibited_at - stopped_at) / 1e6:.2f}", flush=True)
 
 
+class HandoffFixture(Fixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.successors = node.create_publisher(TrajectoryCandidate, BASE + "planning/successor", 1)
+
+    def successor(self, identity, shift, distance):
+        reference = self.plan.points[-1].pose
+        x, y, z = xyz(reference.position)
+        q = reference.orientation
+        origin = x + shift, y, z
+        zero = (0.0, 0.0, 0.0)
+        first = Sample(0, origin, (q.x, q.y, q.z, q.w), zero, zero)
+        motion = rest_to_rest(first, (origin[0] + distance, y, z), first.orientation, MotionLimits(), slots=100)
+        final = motion[-1]
+        settle = Sample(final.elapsed_ns + 2 * SECOND_NS, final.position, final.orientation, zero, zero)
+        header = self.header()
+        return TrajectoryCandidate(
+            header=header, trajectory_id=identity, map_revision=self.revision,
+            expires_at=Time(nanoseconds=stamp_ns(header.stamp) + settle.elapsed_ns + 500_000_000).to_msg(),
+            points=[trajectory_point(sample) for sample in (first, *motion, settle)],
+        )
+
+    def handoff(self):
+        initial = self.candidate(0.0, settle_ns=3 * SECOND_NS)
+        self.enter()
+        modes_since = len(self.mode_changes)
+        events_since = len(self.events)
+        self.successors.publish(self.successor(self.identity + 1, 0.25, 0.0))
+        recheck_at = monotonic() + 0.5
+        self.wait(lambda: monotonic() >= recheck_at, "observe rejection of discontinuous successor", timeout=2)
+        lease = self.data["permission"]
+        assert self.mode(OFFBOARD) and lease.granted and lease.trajectory_id == self.identity, lease
+        print("PASS: a discontinuous successor left the incumbent lease and Offboard intact", flush=True)
+
+        approved = self.successor(self.identity + 2, 0.0, 0.32)
+        started = monotonic_ns()
+        self.successors.publish(approved)
+        self.wait(lambda: self.data["permission"].granted
+                  and self.data["permission"].trajectory_id == approved.trajectory_id,
+                  "safety did not independently approve the successor", timeout=4)
+        self.plan = approved
+        self.wait(lambda: any(event["outcome"] == "handoff" and event["request_id"] == str(approved.trajectory_id)
+                              for event, _ in self.events[events_since:]), "adapter did not activate the successor", timeout=4)
+        activated = monotonic_ns()
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.14,
+                  "Gazebo did not report successor motion", timeout=12)
+        assert not self.mode_changes[modes_since:] and self.mode(OFFBOARD)
+        moved = self.data["odometry"].pose.pose.position.x - initial[0]
+        print(f"PASS: PX4 stayed in Offboard and moved {moved:.2f} m on the independently approved successor", flush=True)
+        print(f"HANDOFF_TIMING: proposal_to_activation_ms={(activated - started) / 1e6:.2f}", flush=True)
+
+        end = stamp_ns(approved.header.stamp) + stamp_ns(approved.points[-1].time_from_start)
+        assert end - stamp_ns(self.header().stamp) > SECOND_NS, "too little trajectory time remains to test map supersession"
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        superseded_at = monotonic_ns()
+        self.map.publish(self.corridor())
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "new map revision did not cause confirmed Hold")
+        assert not self.data["permission"].granted
+        self.report_timing(superseded_at)
+        print("PASS: map revision change withdrew authority and PX4 confirmed Hold", flush=True)
+
+
 def verify(fixture, offboard_pid, check):
     fixture.wait(lambda: all(name in fixture.data for name in ("clock", "px4", "odometry"))
                  and fixture.data["px4"].pre_flight_checks_pass, "SITL preflight checks did not pass", timeout=50)
@@ -422,6 +490,8 @@ def verify(fixture, offboard_pid, check):
         fixture.report_timing(withdrawn_at)
     elif check == "follow":
         fixture.follow()
+    elif check == "handoff":
+        fixture.handoff()
     else:
         fixture.candidate(0.0)
         fixture.enter()
@@ -436,7 +506,7 @@ def verify(fixture, offboard_pid, check):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["motion", "link-loss", "follow"])
+    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -446,7 +516,7 @@ def main():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            fixture = FollowFixture if args.check == "follow" else Fixture
+            fixture = {"follow": FollowFixture, "handoff": HandoffFixture}.get(args.check, Fixture)
             verify(fixture(node, gcs), args.offboard_pid, args.check)
     finally:
         node.destroy_node()

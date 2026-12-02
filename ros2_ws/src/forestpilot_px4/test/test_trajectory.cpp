@@ -109,5 +109,42 @@ TEST(Trajectory, RejectsInvalidOrUnboundedCandidateBeforeSampling)
   EXPECT_FALSE(trajectory.includes(1'100'000'000));
 }
 
+TEST(Trajectory, RequiresOverlappingContinuousSetpointsOnTheSameMapForHandoff)
+{
+  Trajectory active, next;
+  const Alignment alignment{0, {0, 0, 0}, {0, 0, 0}};
+  const auto original = candidate();
+  auto successor = original;
+  ++successor.trajectory_id;
+  successor.header.stamp.nanosec = 200'000'000;
+  successor.expires_at.nanosec = 200'000'000;
+  ASSERT_TRUE(active.load(original, "odom"));
+  ASSERT_TRUE(next.load(successor, "odom"));
+  EXPECT_TRUE(active.continuous_with(next, 1'300'000'000, alignment));
+  EXPECT_FALSE(active.continuous_with(next, 1'100'000'000, alignment));
+  EXPECT_FALSE(active.continuous_with(next, 2'000'000'000, alignment));
+  EXPECT_FALSE(next.continuous_with(active, 1'300'000'000, alignment));
+
+  ++successor.map_revision;
+  ASSERT_TRUE(next.load(successor, "odom"));
+  EXPECT_FALSE(active.continuous_with(next, 1'300'000'000, alignment));
+  --successor.map_revision;
+  successor.points[0].pose.position.x = successor.points[1].pose.position.x = 0.3;
+  ASSERT_TRUE(next.load(successor, "odom"));
+  EXPECT_FALSE(active.continuous_with(next, 1'300'000'000, alignment));
+  successor.points[0].pose.position.x = successor.points[1].pose.position.x = 0.0;
+  auto & first = successor.points[0].pose.orientation;
+  first.set__z(std::sin(0.2)).set__w(std::cos(0.2));
+  successor.points[1].pose.orientation = first;
+  ASSERT_TRUE(next.load(successor, "odom"));
+  EXPECT_FALSE(active.continuous_with(next, 1'300'000'000, alignment));
+
+  successor.points[0].pose.orientation = successor.points[1].pose.orientation = original.points[0].pose.orientation;
+  successor.points[0].pose.position.x = -0.05;
+  successor.points[1].pose.position.x = 0.45;
+  ASSERT_TRUE(next.load(successor, "odom"));
+  EXPECT_FALSE(active.continuous_with(next, 1'300'000'000, alignment));
+}
+
 }  // namespace
 }  // namespace forestpilot_px4
