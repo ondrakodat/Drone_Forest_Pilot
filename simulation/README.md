@@ -262,7 +262,7 @@ The isolated ROS fixture verified candidate admission for the selected moving
 track and withdrawal after invalid or missing track data. It also checked a
 blocked approach and a target inside stand-off. A separate disarmed Gazebo run
 verified warehouse mapping and independent collision rejection.
-[Controlled follow fixture](../scripts/phase7/check-follow.py)
+[Controlled follow fixture](../scripts/phase7/check-follow.py) · [Follow leg in PX4 SITL](#verify-a-follow-leg-in-px4-sitl)
 
 ## Verify path planning
 
@@ -349,6 +349,31 @@ To start the normal command adapter with the forest stack, set
 in airborne Hold and a current safety lease. Diagnostic topic
 `/forestpilot/vehicle/offboard/diagnostics` reports acknowledgement and
 telemetry confirmation. [SITL Offboard design](../docs/decisions/ADR-009-sitl-offboard.md)
+
+## Verify a follow leg in PX4 SITL
+
+Start a fresh isolated Compose instance in the `open` layout with the
+normal command adapter disabled, as in the command-path check. Use the
+`follow` argument to exercise a short approach from a generated track.
+
+```bash
+FOREST_SCENARIO=open docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh follow
+docker compose -f simulation/compose.yaml down
+```
+
+The fixture takes off, establishes Hold and sends a selected track that
+moves beyond the stand-off distance. The regular follower and planner
+generate the approach from live odometry and a fixed synthetic corridor.
+The fixture adds stationary time for Offboard entry and settles at the
+final pose. The independent supervisor must clear and admit that timed leg
+before it reaches the C++ adapter.
+
+After measuring actual position change in Gazebo, the fixture stops track
+updates and forwards the follower's withdrawal to the execution graph. It
+requires the adapter to inhibit after that withdrawal, PX4 to confirm Hold,
+and the setpoint stream to stay quiet. The fixture then lands and disarms.
+[Verification results](../docs/development-environment.md#selected-target-follow-in-px4-sitl)
 
 ## Standalone X500 startup check
 

@@ -422,3 +422,29 @@ p95. The clearance service used a live occupancy revision to reject a
 swept path through an occupied voxel.
 
 [Reproduce the transport measurements](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Selected-target follow in PX4 SITL
+
+On 2026-12-02, the headless `open` scenario used the real follower and
+planner with Gazebo odometry, a generated moving track and a fixed synthetic
+free corridor. The harness added stationary time around the planned leg to
+exercise the existing explicit Offboard start. Clearance and the navigation
+lease came from the independent safety graph. The X500 moved 0.18 m east
+towards the selected track.
+
+| Observation | Result |
+| --- | ---: |
+| Track updates stopped to goal withdrawal | 292.30 ms |
+| Goal withdrawal to command adapter inhibition | 2.55 ms |
+| Track updates stopped to command adapter inhibition | 294.85 ms |
+| Setpoints observed after withdrawal | 0 |
+| Setpoint interarrival p99 before withdrawal | 106.62 ms |
+
+The test verified that the active trajectory still had time remaining when
+it stopped track updates. It then observed Hold, a quiet setpoint stream,
+landing and disarm. The fixture accepts broadcast PX4 command acknowledgement
+and matching mode telemetry when the paired Hold response is missing.
+Continuous trajectory replacement with a live changing map remains a
+separate flight test.
+
+[Repeat the selected-target SITL check](../simulation/README.md#verify-a-follow-leg-in-px4-sitl)
