@@ -144,6 +144,17 @@ python3 scripts/phase5/benchmark-voxel-rays.py
 
 [Recorded replay and live timings](../docs/development-environment.md#voxel-ray-traversal-timing)
 
+To measure publication separately, run the map benchmark in the same ROS
+environment. It reports construction and serialization times for all three
+outputs, plus a digest of their decoded fields.
+
+```bash
+python3 scripts/phase5/benchmark-map-publication.py
+python3 scripts/phase5/benchmark-map-publication.py --voxels 13800
+```
+
+[Recorded publication timings](../docs/development-environment.md#occupancy-publication-timing)
+
 The mapper defaults to 0.4 m voxels in `odom` over a 36 × 36 × 10 m volume.
 For native ROS bringup, pass `perception:=true mapping:=true` to the core
 launch when using a compatible depth source. Override the `occupancy_mapper`

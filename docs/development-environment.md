@@ -363,3 +363,25 @@ mapper also built and loaded its extension when rebuilt in an existing
 workspace.
 
 [Reproduce the mapping benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Occupancy publication timing
+
+On 2026-12-02, the publication benchmark alternated changed and unchanged
+maps over 40 measured revisions after four warm-up revisions. It timed
+message construction and ROS serialization for occupancy, markers and the
+horizontal slice. All decoded fields across all revisions produced matching
+digests for both map sizes.
+
+| Workload | Previous median | Previous p95 | Cached median | Cached p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Replay with 1,600 initial voxels | 10.403 ms | 12.477 ms | 3.715 ms | 4.619 ms |
+| Replay with 13,800 initial voxels | 92.340 ms | 110.721 ms | 32.940 ms | 43.697 ms |
+| Live Gazebo publication | 16.111 ms | 24.337 ms | 6.441 ms | 12.756 ms |
+
+The live figures come from one 24-update run per version in the medium
+forest. Both maps published valid RViz products. The fault fixture verified
+that a clock rewind published empty occupancy, deleted the free and occupied
+markers, and reset the horizontal slice to unknown before mapping new data.
+A clean workspace built all 11 packages and passed 53 tests.
+
+[Reproduce the publication benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
