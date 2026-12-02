@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+project(forestpilot_mapping_transport)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(pybind11_vendor REQUIRED)
+find_package(pybind11 REQUIRED)
+find_package(forestpilot_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+
+pybind11_add_module(${PROJECT_NAME} src/map_products.cpp)
+target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_17)
+ament_target_dependencies(${PROJECT_NAME} PUBLIC
+  forestpilot_interfaces geometry_msgs nav_msgs rclcpp std_msgs visualization_msgs)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+ament_get_python_install_dir(python_install_dir)
+install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION "${python_install_dir}")
+ament_package()

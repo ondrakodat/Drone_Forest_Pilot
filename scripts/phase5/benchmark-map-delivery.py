@@ -67,8 +67,9 @@ def measure(node, samples, rate):
     node.create_subscription(OccupancyGrid, PREFIX + "mapping/slice",
                              lambda msg: record("slice", msg.header.stamp), 5)
     node.create_timer(1 / rate, send)
-    deadline = monotonic_ns() + 40 * SECOND_NS
     warmup = 4
+    timeout = max(40.0, 2 * (samples + warmup) / min(rate, 4))
+    deadline = monotonic_ns() + round(timeout * SECOND_NS)
     while monotonic_ns() < deadline:
         rclpy.spin_once(node, timeout_sec=0.1)
         delivered = sorted(set.intersection(*(set(product) for product in receive.values())))

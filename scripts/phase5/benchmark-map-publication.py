@@ -9,17 +9,20 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from nav_msgs.msg import OccupancyGrid
 import rclpy
 from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_runtime_py.convert import message_to_ordereddict
 from std_msgs.msg import Header
+from visualization_msgs.msg import MarkerArray
 
+from forestpilot_interfaces.msg import OccupancyGrid3D
 from forestpilot_mapping.node import OccupancyMapper
 from forestpilot_mapping.snapshot import CellState
 
 SIZE = (90, 90, 25)
 LENGTH = Struct("<I")
-PRODUCTS = ("snapshot", "markers", "slice")
+PRODUCTS = {"snapshot": OccupancyGrid3D, "markers": MarkerArray, "slice": OccupancyGrid}
 
 
 def benchmark(probe, voxel_count, updates):
@@ -37,10 +40,10 @@ def benchmark(probe, voxel_count, updates):
     def publisher(name):
         def capture(message):
             built = perf_counter_ns()
-            serialized = serialize_message(message)
+            serialized = message if isinstance(message, bytes) else serialize_message(message)
             finished = perf_counter_ns()
             measurements[name].append(((built - probe.last) / 1e6, (finished - built) / 1e6))
-            messages.append((type(message), serialized))
+            messages.append((PRODUCTS[name], serialized))
             probe.last = perf_counter_ns()
 
         return SimpleNamespace(publish=capture)
@@ -74,8 +77,8 @@ def benchmark(probe, voxel_count, updates):
         (build_median, serialize_median), (build_p95, serialize_p95) = np.percentile(
             measurements[name][4:], (50, 95), axis=0,
         )
-        print(f"{name}: build median {build_median:.3f}, p95 {build_p95:.3f} ms; "
-              f"serialize median {serialize_median:.3f}, p95 {serialize_p95:.3f} ms")
+        print(f"{name}: before publish median {build_median:.3f}, p95 {build_p95:.3f} ms; "
+              f"rclpy serialization median {serialize_median:.3f}, p95 {serialize_p95:.3f} ms")
     median, p95 = np.percentile(measurements["total"][4:], (50, 95))
     print(f"total: median {median:.3f}, p95 {p95:.3f} ms")
 

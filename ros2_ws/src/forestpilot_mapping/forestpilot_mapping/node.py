@@ -21,9 +21,9 @@ from visualization_msgs.msg import MarkerArray
 
 from forestpilot_health.relay import SECOND_NS, run_node, seconds_parameter, stamp_ns
 from forestpilot_interfaces.msg import InputStatus, OccupancyGrid3D
-from forestpilot_mapping.display import MapProducts
 from forestpilot_mapping.grid import SparseOccupancyGrid
 from forestpilot_mapping.snapshot import GridGeometry
+from forestpilot_mapping_transport import MapProducts
 from forestpilot_sensors.points import read_xyz
 
 
@@ -45,7 +45,7 @@ class OccupancyMapper(Node):
         if not 0 <= layer < geometry.size[2]:
             raise ValueError("slice_height_m must lie within the map's vertical bounds")
         self.mapping = SparseOccupancyGrid(geometry)
-        self.products = MapProducts(self.mapping, floor(layer))
+        self.products = MapProducts(geometry.origin, geometry.size, geometry.resolution, floor(layer))
         self.minimum = self.declare_parameter("min_depth_m", 0.2).value
         self.maximum = self.declare_parameter("max_depth_m", 19.1).value
         self.max_free_rays = self.declare_parameter("max_free_rays", 384).value
@@ -183,10 +183,10 @@ class OccupancyMapper(Node):
 
     def publish_map(self, header):
         self.revision = max(self.revision + 1, time_ns())
-        self.products.prepare()
-        self.snapshot.publish(self.products.snapshot(header, self.revision))
-        self.markers.publish(self.products.markers(header))
-        self.slice.publish(self.products.slice(header))
+        self.products.prepare(self.mapping.cells, header.frame_id, header.stamp.sec, header.stamp.nanosec, self.revision)
+        self.snapshot.publish(self.products.snapshot())
+        self.markers.publish(self.products.markers())
+        self.slice.publish(self.products.slice())
 
 
 def main(args=None):

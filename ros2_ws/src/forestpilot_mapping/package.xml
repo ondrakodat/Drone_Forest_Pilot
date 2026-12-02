@@ -9,6 +9,7 @@
   <build_depend>python3-dev</build_depend>
   <exec_depend>forestpilot_health</exec_depend>
   <exec_depend>forestpilot_interfaces</exec_depend>
+  <exec_depend>forestpilot_mapping_transport</exec_depend>
   <exec_depend>forestpilot_sensors</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
