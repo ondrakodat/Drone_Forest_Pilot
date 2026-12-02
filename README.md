@@ -1,11 +1,12 @@
 # ForestPilot
 
-**Simulation-first autonomy for UAVs exploring unmapped forests.**
+**Simulation-first UAV navigation in unfamiliar 3D environments.**
 
 ForestPilot is building a navigation stack that can map an unfamiliar 3D
-environment, choose where to explore next and plan motion through observed
-free space. The ROS 2 core receives data through Gazebo and PX4 adapters, so
-the safety and navigation components can be tested independently.
+environment, choose where to explore or follow a selected moving track, and
+plan motion through observed free space. Gazebo and PX4 provide inputs
+through ROS 2 adapters. Forest layouts and an indoor warehouse exercise the
+same mapping and navigation core.
 
 [Quick start](#quick-start) · [Current capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Roadmap](#roadmap)
@@ -40,10 +41,11 @@ suite. [Development environment](docs/development-environment.md)
 | Sensor and localization monitoring | Validates IMU and odometry frames, samples and timestamps. Reports invalid or stale input, including when simulation time pauses. |
 | Localization in RViz | Visualizes the accepted Gazebo pose and vehicle orientation with acquisition-stamped TF. The launch accepts a replaceable odometry source. |
 | Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
-| Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
+| Gazebo Harmonic | Seven forest layouts and an indoor warehouse run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF, with batched C++ updates for hits and free-space rays. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
+| Selected-target follow | Uses an external position track to propose bounded, direct approach goals at the current altitude. Withdraws the goal when the track expires, the approach is blocked, or the target reaches the stand-off distance. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |
 | Navigation safety | Validates motion candidates independently, issues short-lived permission, revokes it on faults and publishes semantic Hold or Land requests when applicable. |
 | PX4 SITL 1.18.0 | The DDS adapter normalizes live X500 status and battery data. The opt-in C++ Offboard adapter executes authorized position samples and requests Hold or Land. |
@@ -81,8 +83,10 @@ map revision before granting a lease. [Safety architecture](docs/architecture/sa
 
 The simulation baseline includes frontier selection, timed local trajectories,
 independent navigation supervision and an opt-in PX4 SITL command adapter.
-Phase 11 expands RViz visualization. Moving-obstacle tracking remains a
-later milestone.
+The follow mode accepts an explicitly selected position track. Onboard
+person and vehicle detection, identity tracking and prediction of dynamic
+obstacles are separate roadmap items.
+[Try the follow mode](simulation/README.md#follow-a-selected-track)
 [Development checklist](TODO.md)
 
 ## License

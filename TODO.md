@@ -2,7 +2,7 @@
 
 **Project:** ForestPilot  
 **Type:** Autonomous UAV Navigation and Exploration System  
-**Primary Environment:** Unknown 3D Forest  
+**Target environments:** Unfamiliar indoor and outdoor 3D spaces\
 **Development Approach:** Simulation-first, hardware-independent architecture  
 **Status:** Initial development
 
@@ -12,7 +12,9 @@
 
 ForestPilot is a modular autonomous navigation system for an unmanned aerial vehicle (UAV).
 
-The primary objective is to develop a drone capable of autonomously exploring previously unknown 3D environments, particularly dense forest environments.
+The primary objective is a drone that can navigate previously unknown 3D
+environments and follow a selected moving target through observed free space.
+Forests and indoor layouts provide different test environments for the same core.
 
 The drone must be able to:
 
@@ -608,6 +610,14 @@ Future development:
 - [ ] Estimate motion.
 - [ ] Predict short-term obstacle positions.
 - [ ] Evaluate trajectory conflicts.
+
+Selected-target follow now has separate verification from dynamic avoidance.
+
+- [x] Accept a fresh position track for an explicitly selected identity.
+- [x] Plan bounded approaches with stand-off and withdraw stale or obstructed goals.
+- [x] Exercise the same occupancy and clearance interfaces in an indoor warehouse.
+- [ ] Integrate onboard detection and identity tracking for people and vehicles.
+- [ ] Verify a complete follow flight against a moving target in simulation.
 
 Acceptance criteria:
 

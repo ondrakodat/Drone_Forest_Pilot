@@ -16,8 +16,9 @@ docker compose -f simulation/compose.yaml up -d
 `medium` is the default forest. To choose another layout, set
 `FOREST_SCENARIO` before running `up -d`. In Bash, use
 `export FOREST_SCENARIO=dense`. In PowerShell, use
-`$env:FOREST_SCENARIO = 'dense'`. The scenario table lists the seven names
-and layouts. [Forest layouts](../docs/testing/simulation-scenarios.md#forest-layouts)
+`$env:FOREST_SCENARIO = 'dense'`. Use `warehouse` for an indoor layout with
+walls, a ceiling, shelves and a blocked aisle.
+[Forest layouts](../docs/testing/simulation-scenarios.md#forest-layouts) · [Warehouse](../docs/testing/simulation-scenarios.md#indoor-warehouse)
 
 The generated world supplies a 4 ms simulation step and loads the upstream
 `x500_depth` model and PX4 airframe 4002. The model defines its own collision,
@@ -232,6 +233,36 @@ ros2 run forestpilot_exploration frontier_explorer --ros-args -r __ns:=/forestpi
 ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p use_sim_time:=true -p max_map_age_sec:=4.0
 python3 scripts/phase7/check-exploration.py fixture
 ```
+
+## Follow a selected track
+
+Set `FORESTPILOT_FOLLOW_TARGET_ID` to a positive integer before starting
+Compose. The default `0` selects frontier exploration. For a native launch,
+pass `follow_target_id:=7` to `core.launch.py` and enable the perception and
+mapping nodes or supply their ROS outputs from an existing stack. The follow
+launch starts the planner, independent clearance service and navigation
+supervisor. The simulator command adapter has its own opt-in.
+
+The track provider publishes `forestpilot_interfaces/msg/TrackedTarget` on
+`/forestpilot/follow/track` using reliable QoS. Supply the selected ID, a
+finite position in `odom` or the configured navigation frame, and the
+original acquisition stamp on the mapper's ROS clock. Publish updates before
+the default 350 ms expiry. A selected sample with `valid: false` withdraws
+the goal. This input represents a chosen person, vehicle or other object
+in the same way. An external tracker supplies the association and position.
+
+The follower proposes direct goals at the current altitude with a default
+3 m horizontal stand-off and approach steps of at most 1 m. It withdraws the
+goal when data expire, the target reaches stand-off, or the swept envelope
+intersects unknown or occupied space. The planner and safety supervisor
+check each candidate against the current map. Predicting where a moving
+object will be during the maneuver requires dynamic obstacle avoidance.
+
+The isolated ROS fixture verified candidate admission for the selected moving
+track and withdrawal after invalid or missing track data. It also checked a
+blocked approach and a target inside stand-off. A separate disarmed Gazebo run
+verified warehouse mapping and independent collision rejection.
+[Controlled follow fixture](../scripts/phase7/check-follow.py)
 
 ## Verify path planning
 

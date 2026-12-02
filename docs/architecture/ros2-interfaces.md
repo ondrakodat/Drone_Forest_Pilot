@@ -13,6 +13,7 @@ Set the ROS clock and frame for each stamped message according to the
 | `MissionStatus` | Exploration state and active target ID. |
 | `NavigationStatus` | Planning or execution state with the corresponding trajectory and map revision. |
 | `NavigationPermission` | Short-lived positive lease or explicit denial tied to the exact trajectory and map revision. |
+| `TrackedTarget` | Position of an explicitly selected target with a stable numeric identity, acquisition stamp, frame and validity. |
 | `SafetyStatus` | Safety supervisor state and input-health details. |
 | `SafetyEvent` | State or fault transition emitted on `safety/events`. |
 | `SafeResponseRequest` | Bounded semantic Hold or Land request, repeated with a stable identity and deadline. |

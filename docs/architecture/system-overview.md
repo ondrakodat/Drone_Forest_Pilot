@@ -1,16 +1,17 @@
 # System overview
 
-ForestPilot will explore unknown 3D forest environments in simulation. The
-first integrated milestone uses a simulated quadcopter and ground-truth
-odometry. The core receives observations and state through ROS 2 interfaces,
-without loading simulator or autopilot libraries.
+ForestPilot navigates unfamiliar 3D environments using local observations.
+The forest and warehouse simulations use a quadcopter and ground-truth
+odometry. Each environment supplies the same ROS 2 observation, localization
+and map contracts. Sensor coverage, pose quality and free clearance determine
+where the system can propose motion.
 
 | Layer | Responsibility |
 | --- | --- |
 | Adapters | Convert Gazebo sensor data and PX4 telemetry into ROS conventions. |
 | Perception and localization | Validate samples, associate data with acquisition times and report pose validity. |
 | Mapping | Update bounded 3D occupancy from valid sensor observations. |
-| Exploration | Rank reachable frontiers and propose a target in observed free space. |
+| Mission goals | Rank reachable frontiers for exploration or approach a selected target track through observed free space. |
 | Planning | Find a path and produce a time-parameterized candidate trajectory subject to clearance and motion limits. |
 | Safety | Evaluate health and candidate motion independently and grant short-lived permission to execute. |
 | Vehicle | Enforce permission at the command boundary. PX4 controls the flight response and retains its own failsafes. |
