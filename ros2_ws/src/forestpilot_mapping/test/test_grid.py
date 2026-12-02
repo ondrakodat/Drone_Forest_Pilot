@@ -1,6 +1,8 @@
 import numpy as np
+import pytest
 from std_msgs.msg import Header
 
+from forestpilot_mapping._voxel_rays import integrate as integrate_voxel_rays
 from forestpilot_mapping.grid import SparseOccupancyGrid, ray_cells
 from forestpilot_mapping.snapshot import CellState, GridGeometry, OccupancySnapshot
 
@@ -49,3 +51,34 @@ def test_diagonal_and_boundary_rays_skip_cells_touched_only_at_a_corner_or_face(
     assert list(ray_cells((0.5, 0.5, 0.5), (3.5, 3.5, 3.5), (6, 6, 6))) == [(i, i, i) for i in range(4)]
     assert list(ray_cells((3.0, 0.5, 0.5), (1.0, 0.5, 0.5), (6, 6, 6))) == [(2, 0, 0), (1, 0, 0)]
     assert list(ray_cells((0.0, 0.5, 0.5), (-1.0, 0.5, 0.5), (6, 6, 6))) == []
+
+
+def test_native_batch_matches_reference_at_faces_corners_and_occlusions():
+    rng = np.random.default_rng(42)
+    ends = np.vstack((
+        [[3, 3, 3], [3, 3, 3 + 1e-13], [-2, 0.5, 0.5], [6.5, 6.5, 6.5], [3, 0.5, 0.5]],
+        rng.integers(-4, 17, size=(100, 3)) / 2,
+    ))
+    hit_points = np.array([[5.1, 0.1, 0.9], [5.9, 0.9, 0.1], [6.0, 0.1, 0.1], [-0.1, 0.1, 0.1]])
+    size = (np.int64(6), 6, 6)
+    for start in ((0.0, 0.5, 0.5), (3.0, 0.5, 0.5), (0.5, 0.5, 0.5)):
+        cells = {(2, 0, 0): CellState.OCCUPIED, (3, 3, 3): int(CellState.OCCUPIED),
+                 (5, 0, 0): CellState.FREE}
+        expected = cells.copy()
+        expected[(5, 0, 0)] = CellState.OCCUPIED
+        for endpoint in ends.tolist():
+            for cell in ray_cells(start, endpoint, size):
+                if expected.get(cell) == CellState.OCCUPIED:
+                    break
+                expected.setdefault(cell, CellState.FREE)
+
+        integrate_voxel_rays(start, hit_points, ends, size, cells, CellState.FREE, CellState.OCCUPIED)
+        assert cells == expected
+
+
+def test_native_batch_checks_buffer_before_changing_occupancy():
+    cells = {}
+    with pytest.raises(ValueError, match="native float64"):
+        integrate_voxel_rays((0.5, 0.5, 0.5), np.ones((1, 3)), np.ones((1, 3), dtype=np.float32),
+                             (6, 6, 6), cells, CellState.FREE, CellState.OCCUPIED)
+    assert not cells

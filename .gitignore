@@ -18,6 +18,7 @@ compile_commands.json
 # Python
 __pycache__/
 *.py[cod]
+/ros2_ws/src/forestpilot_mapping/forestpilot_mapping/_voxel_rays*.so
 *.egg-info/
 .pytest_cache/
 .venv/

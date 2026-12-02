@@ -6,6 +6,7 @@ import numpy as np
 from geometry_msgs.msg import Point
 
 from forestpilot_interfaces.msg import OccupancyGrid3D, OccupancyVoxel
+from forestpilot_mapping._voxel_rays import integrate as integrate_voxel_rays
 from forestpilot_mapping.snapshot import CellState
 
 
@@ -50,16 +51,11 @@ class SparseOccupancyGrid:
         ends = ends[np.isfinite(ends).all(axis=1) & np.any(ends != start, axis=1)]
         if not len(ends):
             return False
-        in_bounds = np.all((ends >= 0) & (ends < self.geometry.size), axis=1)
-        hits = np.unique(ends[in_bounds].astype(np.int64), axis=0)
-        self.cells.update((tuple(row.tolist()), CellState.OCCUPIED) for row in hits)
-
+        ends = np.ascontiguousarray(ends, dtype=np.float64)
         count = min(max_free_rays, len(ends))
-        for point_index in np.linspace(0, len(ends) - 1, num=count, dtype=int):
-            for index in ray_cells(start, ends[point_index].tolist(), self.geometry.size):
-                if self.cells.get(index) == CellState.OCCUPIED:
-                    break
-                self.cells.setdefault(index, CellState.FREE)
+        sampled = np.linspace(0, len(ends) - 1, num=count, dtype=int)
+        integrate_voxel_rays(start, ends, ends[sampled], self.geometry.size, self.cells,
+                             CellState.FREE, CellState.OCCUPIED)
         return True
 
     def snapshot(self, header, revision):
