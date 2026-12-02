@@ -2,12 +2,12 @@
 
 import argparse
 from itertools import product
-from math import hypot
+from math import ceil, hypot
 import os
 import signal
 import socket
 from struct import pack
-from time import monotonic
+from time import monotonic, monotonic_ns
 
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Point, Pose, Quaternion, Vector3
@@ -57,7 +57,8 @@ class Fixture:
         self.events = []
         self.mode_changes = []
         self.acknowledgements = []
-        self.setpoints = 0
+        self.setpoints = []
+        self.inhibited_at = None
         self.revision = 100
         self.identity = 10
         self.plan = None
@@ -81,10 +82,13 @@ class Fixture:
 
     def diagnostics(self, message):
         info = message.status[0]
-        self.events.append(({item.key: item.value for item in info.values}, info.message))
+        values = {item.key: item.value for item in info.values}
+        self.events.append((values, info.message))
+        if values.get("outcome") == "inhibited":
+            self.inhibited_at = monotonic_ns()
 
     def count(self, _):
-        self.setpoints += 1
+        self.setpoints.append(monotonic_ns())
 
     def record_mode(self, message):
         state = message.arming_state, message.nav_state, message.failsafe
@@ -195,7 +199,7 @@ class Fixture:
         return location
 
     def enter(self):
-        since, before = len(self.events), self.setpoints
+        since, before = len(self.events), len(self.setpoints)
         last_attempt = 0
 
         def fresh_permission():
@@ -216,13 +220,30 @@ class Fixture:
         else:
             raise RuntimeError("five Offboard requests arrived between positive leases")
         self.wait(lambda: self.mode(OFFBOARD) and self.confirm(OFFBOARD, since)
-                  and self.setpoints > before, "PX4 did not enter confirmed Offboard and consume a setpoint")
+                  and len(self.setpoints) > before, "PX4 did not enter confirmed Offboard and consume a setpoint")
 
     def withdraw(self):
         self.plan = None
         self.trajectory.publish(TrajectoryCandidate(header=self.header(), map_revision=self.revision))
         self.status.publish(NavigationStatus(header=self.header(), state=NavigationStatus.REJECTED,
                                              detail="controlled withdrawal of the current trajectory"))
+
+    def report_timing(self, withdrawn_at):
+        samples_at_hold = len(self.setpoints)
+        quiet_until = monotonic() + 0.3
+        self.wait(lambda: monotonic() >= quiet_until, "post-Hold observation",
+                  timeout=2)
+        assert len(self.setpoints) == samples_at_hold, "setpoints continued after confirmed Hold"
+        assert self.inhibited_at is not None and self.inhibited_at >= withdrawn_at
+        active = [stamp for stamp in self.setpoints if stamp < withdrawn_at]
+        assert len(active) >= 5, "too few setpoints to measure interarrival"
+        gaps = sorted((end - start) / 1e6 for start, end in zip(active, active[1:]))
+        p99 = gaps[ceil(0.99 * len(gaps)) - 1]
+        late = [stamp for stamp in self.setpoints if stamp >= withdrawn_at]
+        last_after = (late[-1] - withdrawn_at) / 1e6 if late else 0
+        print(f"TIMING: samples={len(active)} gap_p99_ms={p99:.2f} gap_max_ms={gaps[-1]:.2f} "
+              f"withdraw_to_inhibited_ms={(self.inhibited_at - withdrawn_at) / 1e6:.2f} "
+              f"late_setpoints={len(late)} withdraw_to_last_late_ms={last_after:.2f}", flush=True)
 
 
 def verify(fixture, offboard_pid, check):
@@ -231,7 +252,7 @@ def verify(fixture, offboard_pid, check):
     if fixture.data["px4"].arming_state != VehicleStatus.ARMING_STATE_DISARMED:
         raise RuntimeError("start the controlled check with a fresh, disarmed SITL instance")
     refused = fixture.call(fixture.start, Trigger.Request())
-    assert not refused.success and fixture.setpoints == 0, refused
+    assert not refused.success and not fixture.setpoints, refused
     fixture.command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, param1=1.0)
     no_target = dict.fromkeys(("param4", "param5", "param6", "param7"), float("nan"))
     fixture.command(VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF, **no_target)
@@ -248,10 +269,12 @@ def verify(fixture, offboard_pid, check):
                      "Gazebo did not report the expected eastward movement")
         moved = fixture.data["odometry"].pose.pose.position.x - initial[0]
         since = len(fixture.events)
+        withdrawn_at = monotonic_ns()
         fixture.withdraw()
         fixture.wait(lambda: fixture.mode(HOLD) and fixture.confirm(HOLD, since),
                      "revocation did not cause an acknowledged and confirmed Hold")
         print(f"PASS: Offboard movement {moved:.2f} m east, then safety revocation and confirmed Hold", flush=True)
+        fixture.report_timing(withdrawn_at)
     else:
         fixture.candidate(0.0)
         fixture.enter()
