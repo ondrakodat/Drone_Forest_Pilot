@@ -12,5 +12,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    entry_points={"console_scripts": ["px4_telemetry = forestpilot_px4.telemetry:main"]},
+    entry_points={"console_scripts": [
+        "px4_telemetry = forestpilot_px4.telemetry:main",
+        "px4_sitl_offboard = forestpilot_px4.offboard:main",
+    ]},
 )

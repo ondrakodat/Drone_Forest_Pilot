@@ -75,3 +75,4 @@
     report_timeout_sec: 0.4
     sample_timeout_sec: 0.5
     report_period_sec: 0.1
+    max_battery_age_sec: 6.0

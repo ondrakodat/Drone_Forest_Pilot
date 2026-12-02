@@ -121,6 +121,8 @@ class SafetySupervisor(Node):
             detail=detail,
         )
         msg.header.stamp = now.to_msg()
+        if self.guard is not None:
+            msg.header.frame_id = self.guard.frame
         self.status.publish(msg)
         if self.guard is not None:
             deadline = 0

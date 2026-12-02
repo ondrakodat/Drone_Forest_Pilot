@@ -277,7 +277,9 @@ class NavigationGuard:
             proof, stamp_ns(proof.value.checked_at), now, steady_now, self.proof_age,
         ))):
             self.proof = proof = None
-        refresh_due = proof is None or now - stamp_ns(proof.value.checked_at) >= self.proof_age - self.lease
+        refresh_due = proof is None or max(
+            now - stamp_ns(proof.value.checked_at), steady_now - proof.steady,
+        ) >= self.proof_age - self.lease
         if refresh_due and self.in_flight is None and self.clearance.service_is_ready():
             future = self.clearance.call_async(CheckClearance.Request(candidate=candidate))
             self.in_flight = Received(future, steady_now)

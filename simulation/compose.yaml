@@ -10,6 +10,7 @@ services:
       GZ_IP: 127.0.0.1
       GZ_PARTITION: forestpilot
       FOREST_SCENARIO: ${FOREST_SCENARIO:-medium}
+      FORESTPILOT_SITL_OFFBOARD: ${FORESTPILOT_SITL_OFFBOARD:-0}
     volumes:
       - ../scripts/phase2:/checks:ro
       - ../scripts/phase3:/perception-checks:ro
@@ -18,6 +19,7 @@ services:
       - ../scripts/phase6:/clearance-checks:ro
       - ../scripts/phase7:/exploration-checks:ro
       - ../scripts/phase9:/safety-checks:ro
+      - ../scripts/phase10:/control-checks:ro
     command: ["bash", "/checks/ros-sitl.sh"]
 
   sitl:
@@ -31,6 +33,7 @@ services:
       PX4_SIM_MODEL: gz_x500_depth
       PX4_GZ_MODEL_NAME: x500_depth_0
       PX4_GZ_STANDALONE: "1"
+      PX4_PARAM_UXRCE_DDS_SYNCT: "0"
       XDG_DATA_HOME: /run/forestpilot
     volumes:
       - .:/simulation:ro
