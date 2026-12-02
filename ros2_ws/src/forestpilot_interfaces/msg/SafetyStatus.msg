@@ -7,7 +7,7 @@ uint8 RECOVERY_PENDING=5
 
 std_msgs/Header header
 uint8 state
-# Prerequisite health only. Motion also requires candidate-specific permission.
+# Configured sensor and localization health. State and unhealthy_inputs also cover navigation when enabled.
 bool inputs_healthy
 string[] unhealthy_inputs
 string detail
