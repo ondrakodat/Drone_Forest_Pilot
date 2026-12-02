@@ -12,8 +12,10 @@ Set the ROS clock and frame for each stamped message according to the
 | `InputStatus` | Machine-readable sensor or localization health and the latest valid acquisition stamp. |
 | `MissionStatus` | Exploration state and active target ID. |
 | `NavigationStatus` | Planning or execution state with the corresponding trajectory and map revision. |
+| `NavigationPermission` | Short-lived positive lease or explicit denial tied to the exact trajectory and map revision. |
 | `SafetyStatus` | Safety supervisor state and input-health details. |
 | `SafetyEvent` | State or fault transition emitted on `safety/events`. |
+| `SafeResponseRequest` | Bounded semantic Hold or Land request, repeated with a stable identity and deadline. |
 | `VehicleState` | Adapter connection, armed state, mode and failsafe state without PX4-specific types. |
 | `OccupancyGrid3D` | Bounded, revisioned set of observed voxels in a stamped map frame. |
 | `TrajectoryCandidate` | Candidate identity, map revision and ordered time-indexed motion states. |

@@ -745,15 +745,15 @@ This module is independent of AI and exploration decisions.
 
 ## 14.1 Safety conditions
 
-- [ ] Monitor sensor availability.
-- [ ] Monitor sensor freshness.
-- [ ] Monitor localization validity.
-- [ ] Monitor map validity.
-- [ ] Monitor planner status.
-- [ ] Monitor vehicle state.
-- [ ] Monitor trajectory validity.
-- [ ] Monitor communication health.
-- [ ] Monitor battery status when available.
+- [x] Monitor sensor availability.
+- [x] Monitor sensor freshness.
+- [x] Monitor localization validity.
+- [x] Monitor map validity.
+- [x] Monitor planner status.
+- [x] Monitor vehicle state.
+- [x] Monitor trajectory validity.
+- [x] Monitor communication health.
+- [x] Monitor battery status when available.
 
 ## 14.2 Safety states
 
@@ -769,20 +769,26 @@ Document transitions and recovery conditions.
 
 ## 14.3 Safety behavior
 
-- [ ] Reject invalid trajectory requests.
-- [ ] Reject stale commands.
-- [ ] Detect missing sensor data.
-- [ ] Detect invalid localization.
-- [ ] Prevent navigation when safety conditions are not satisfied.
-- [ ] Request the configured safe vehicle response.
-- [ ] Log safety events.
-- [ ] Test all failure scenarios.
+- [x] Reject invalid trajectory requests.
+- [x] Reject stale commands.
+- [x] Detect missing sensor data.
+- [x] Detect invalid localization.
+- [x] Prevent navigation when safety conditions are not satisfied.
+- [x] Request the configured safe vehicle response.
+- [x] Log safety events.
+- [x] Test all failure scenarios.
 
 Do not assume that publishing zero velocity is universally equivalent to a safe response. Vehicle response must be defined and verified against the actual autopilot mode and flight conditions.
 
 Acceptance criteria:
 
 Safety conditions must be testable independently of the navigation planner.
+
+Phase 9 acceptance passed. The supervisor issued and revoked short-lived
+candidate permission and published Hold or Land requests in the controlled
+ROS fixture. The disarmed X500 remained inhibited during live connection
+and link expiry. Phase 10 connects those requests to PX4 mode commands.
+[Verification record](docs/development-environment.md#phase-9-navigation-safety-verification)
 
 ---
 

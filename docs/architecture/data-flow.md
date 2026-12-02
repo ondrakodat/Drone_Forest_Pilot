@@ -55,7 +55,9 @@ replaceable odometry provider selected using `odometry_topic`.
 [Provider interface and TF ownership](../decisions/ADR-004-localization-sources.md)
 
 The safety supervisor checks both report freshness and acquisition age.
-Phase 1 `safety/status` reports whether the configured inputs are healthy.
+In minimal bringup, `safety/status` reports whether the configured inputs
+are healthy. Forest bringup also evaluates the map, planner, trajectory,
+odometry, vehicle state, link and optional battery.
 Candidate admission requires the separate clearance and permission checks.
 
 The camera processor consumes `input/camera/rgb/image_raw`,
@@ -173,9 +175,8 @@ PX4 microseconds. The Phase 1 adapter operates in telemetry-only mode.
 - [PX4 message versioning](https://docs.px4.io/v1.18/en/ros2/px4_ros2_msg_translation_node#in-ros-applications)
 - [PX4 DDS topic definitions](https://docs.px4.io/v1.18/en/middleware/dds_topics)
 
-The command boundary consumes a candidate trajectory and a short-lived
-permission scoped to its exact identity and map revision. Stop requests are
-delivered independently of the planning loop. The adapter reports whether the
-requested transition was accepted, timed out or failed, and reports the
-observed vehicle mode when available. See the [safety contract](safety-architecture.md)
-for veto and expiry behavior.
+The safety supervisor publishes a short-lived permission scoped to the
+candidate identity and map revision. It requests a safe mode independently
+of the planning loop. Phase 10 connects these outputs to the adapter's
+command boundary and adds reporting for the autopilot response.
+[Safety contract](safety-architecture.md)

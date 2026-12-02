@@ -224,6 +224,31 @@ python3 scripts/phase8/check-planning.py
 
 [Route, timing and clearance design](../docs/decisions/ADR-007-path-planning.md)
 
+## Verify navigation safety
+
+Compose enables the navigation supervisor. Use a separate ROS domain with
+the workspace sourced for the controlled test. Run each line in its own
+terminal.
+
+```bash
+ros2 run forestpilot_safety safety_supervisor --ros-args -r __ns:=/forestpilot -p use_sim_time:=true -p enforce_navigation:=true -p max_map_age_sec:=2.0 -p max_candidate_age_sec:=0.85 -p response_timeout_sec:=0.65
+ros2 run forestpilot_safety clearance_server --ros-args -r __ns:=/forestpilot -p use_sim_time:=true -p max_map_age_sec:=2.0
+python3 scripts/phase9/check-safety.py fixture
+```
+
+In another isolated run, start just the supervisor and run the script with
+`no-clearance` to verify that independent clearance is mandatory. With a
+running forest simulation, check the connected and expired telemetry states
+of the disarmed X500.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /safety-checks/check-safety.py connected
+docker compose -f simulation/compose.yaml stop sitl
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /safety-checks/check-safety.py disconnected
+```
+
+[Navigation supervision design](../docs/decisions/ADR-008-navigation-supervision.md)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

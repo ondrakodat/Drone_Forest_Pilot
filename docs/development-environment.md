@@ -274,3 +274,17 @@ The existing core, Gazebo bridges and PX4 adapter checks passed.
 | Live Gazebo | The planner launched with the medium-density forest. The stationary X500 lacked a fully observed start envelope, so exploration withheld the goal and the planner retained a zero trajectory ID. The controlled ROS fixture exercised successful proposals. |
 
 [Reproduce the planning checks](../simulation/README.md#verify-path-planning)
+
+## Phase 9 navigation safety verification
+
+On 2026-12-02, all 11 packages built under ROS 2 Jazzy and 44 tests passed.
+The existing core, Gazebo bridges, PX4 adapter and Phase 8 planning checks
+passed.
+
+| Check | Result |
+| --- | --- |
+| Permission | The controlled ROS fixture granted a short lease only for the matching candidate and map revision after recovery dwell. It refused malformed timestamps, excessive speed, unknown stopping space, stale candidates and a stale planner. An isolated run without the clearance service withheld permission. |
+| Stop and recovery | The fixture revoked active permission on invalid localization and reported Hold. Observed Hold cleared the request. A simulated unconfirmed Hold escalated to Land. An armed link loss, critical battery and autopilot failsafe each latched an emergency. Operator reset required fresh exit from Offboard and a cleared severe fault. Clock rewind discarded prior admission data. |
+| Live Gazebo and PX4 SITL | The disarmed X500 reported valid sensor and vehicle data in the medium forest. Permission stayed denied. Stopping SITL expired the link and still yielded no permission. Hold and Land responses were verified through ROS messages and synthetic mode feedback in the controlled fixture. |
+
+[Reproduce the safety checks](../simulation/README.md#verify-navigation-safety)

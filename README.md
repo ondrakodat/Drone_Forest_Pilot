@@ -45,6 +45,7 @@ suite. [Development environment](docs/development-environment.md)
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |
+| Navigation safety | Validates motion candidates independently, issues short-lived permission, revokes it on faults and publishes semantic Hold or Land requests when applicable. |
 | PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
 
 ## Architecture
@@ -67,9 +68,9 @@ flowchart TD
     DDS --> Adapter["PX4 telemetry adapter"]
 ```
 
-Navigation treats unobserved space as unknown. Future motion authorization
-requires fresh input health and independent clearance for the exact trajectory
-and map revision. [Safety architecture](docs/architecture/safety-architecture.md)
+Navigation treats unobserved space as unknown. The safety supervisor requires
+fresh prerequisites and independent clearance for the exact trajectory and
+map revision before granting a lease. [Safety architecture](docs/architecture/safety-architecture.md)
 
 - System design and package responsibilities. [System overview](docs/architecture/system-overview.md) · [ROS 2 package graph](docs/architecture/ros2-packages.md)
 - Message contracts and coordinate frames. [Data flow](docs/architecture/data-flow.md) · [Shared interfaces](docs/architecture/ros2-interfaces.md) · [Coordinate conventions](docs/architecture/coordinate-systems.md)
@@ -78,9 +79,10 @@ and map revision. [Safety architecture](docs/architecture/safety-architecture.md
 
 ## Roadmap
 
-The simulation baseline includes frontier selection, 3D path planning and
-timed local trajectory proposals. Phase 9 expands the independent safety
-supervisor. Moving-obstacle tracking remains a later milestone.
+The simulation baseline includes frontier selection, timed local trajectory
+proposals and independent navigation supervision. Phase 10 connects the
+safety-approved command boundary to PX4 SITL. Moving-obstacle tracking
+remains a later milestone.
 [Development checklist](TODO.md)
 
 ## License

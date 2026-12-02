@@ -26,26 +26,28 @@ authority over mode transitions and failsafes.
    acknowledgement and surface failure to confirm it. If communication is
    lost, the flight controller's configured failsafe determines the outcome.
 
-## Proposed states
+## Supervisor states
 
 | State | Navigation permission | Entry condition |
 | --- | --- | --- |
 | `NORMAL` | Available after candidate validation. | Mandatory inputs are healthy and recovery is complete. |
 | `DEGRADED` | Inhibited. | A required input is unavailable or degraded before motion. |
-| `STOP_REQUESTED` | Revoked. | The active motion loses authorization and a normal safe response is requested. |
+| `STOP_REQUESTED` | Revoked. | Offboard motion loses authorization or Offboard is detected before recovery. |
 | `EMERGENCY` | Revoked. | A severe condition or failed normal response requires emergency handling. |
 | `RECOVERY_PENDING` | Inhibited. | The immediate fault has cleared and state must be revalidated. |
 
 A new fault during recovery returns the supervisor to the state appropriate
-to its severity. Recovery requires fresh inputs, confirmed vehicle state and
-a newly validated trajectory. A latched emergency also requires the defined
-reset procedure. All thresholds and response modes must be verified in
-simulation before they're used to authorize motion.
+to its severity. Recovery requires a continuous healthy dwell, confirmed
+vehicle state and current independent clearance. An emergency latches until
+an operator calls `safety/reset_emergency` after the vehicle exits Offboard
+and clears the severe fault.
 
-The supervisor publishes `SafetyStatus` and transition events for
-configured input health. The separate permission predicate checks status
-freshness, candidate expiry and agreement between the clearance result,
-candidate and current map revision. The independent `safety/check_clearance`
-service validates the entire padded sweep over straight segments using the
-latest fresh occupancy revision. The service publishes diagnostics and the
-geometric result. [Clearance design](../decisions/ADR-005-swept-voxel-clearance.md)
+The default core publishes raw input health. Forest bringup additionally
+publishes `safety/navigation_permission` and `safety/safe_response`, with
+combined faults on `safety/status` and changes on `safety/events`. Both
+lease expiry and a local receipt watchdog are required at the consumer.
+The independent `safety/check_clearance` service validates the padded
+sweep against its own latest fresh occupancy snapshot. Phase 10 connects
+the safety outputs to autopilot mode requests and acknowledgements.
+[Supervision decision](../decisions/ADR-008-navigation-supervision.md) ·
+[Clearance decision](../decisions/ADR-005-swept-voxel-clearance.md)
