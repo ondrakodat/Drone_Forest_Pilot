@@ -471,3 +471,21 @@ during the successful transition and revocation when that revision changed.
 A clean workspace built 12 packages and passed 57 tests. The original safety
 fixture also passed invalid input, lease expiry and clock reset checks.
 [Repeat the handoff check](../simulation/README.md#verify-trajectory-handoff-in-px4-sitl)
+
+## Planner-generated follow legs in PX4 SITL
+
+On 2026-12-02, the headless `open` scenario used the real follower, planner,
+clearance service, safety supervisor and C++ PX4 adapter in a shared
+verification namespace. The fixture supplied a generated moving track and a
+fixed synthetic free corridor. The planner generated the initial and
+successor trajectories without candidate injection from the fixture.
+
+The X500 moved 0.38 m east across both legs and telemetry stayed in Offboard
+through the handoff. Publishing another map revision caused inhibition in
+57.22 ms. The observer received one more setpoint during that interval and
+observed a quiet stream after confirmed Hold. PX4 landed and disarmed.
+
+The default ROS planning fixture also passed A* detour, motion, clearance,
+target withdrawal and clock reset checks. A clean workspace built all 12
+packages and passed 59 tests.
+[Repeat the planner follow check](../simulation/README.md#verify-planner-generated-follow-legs)

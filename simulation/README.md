@@ -395,6 +395,26 @@ supplies successor candidates and enables handoff on the supervisor and
 adapter. Ordinary planner launch continues to use its existing goal path.
 [Authority handoff design](../docs/decisions/ADR-009-sitl-offboard.md) · [Verification results](../docs/development-environment.md#trajectory-handoff-in-px4-sitl)
 
+## Verify planner-generated follow legs
+
+Start a fresh isolated Compose instance in the `open` layout with the
+normal command adapter disabled. Run `planner-follow` to use the real
+planner as the trajectory source for both legs.
+
+```bash
+FOREST_SCENARIO=open docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh planner-follow
+docker compose -f simulation/compose.yaml down
+```
+
+The fixture supplies a selected moving track and a fixed synthetic occupancy
+corridor. The planner inserts a stationary window for initial Offboard entry.
+During the stationary end of a leg it can propose the next leg while the
+current permission is valid. The independent supervisor and adapter apply
+the handoff checks. The test observes progress beyond the first endpoint and
+then changes the map revision to exercise Hold and disarm.
+[Verification results](../docs/development-environment.md#planner-generated-follow-legs-in-px4-sitl)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

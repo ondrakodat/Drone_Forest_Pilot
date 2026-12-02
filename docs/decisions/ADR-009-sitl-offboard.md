@@ -69,6 +69,21 @@ message on `planning/successor` cancels a staged proposal. Use increasing
 identities across the normal and successor channels.
 [Handoff fixture](../../simulation/README.md#verify-trajectory-handoff-in-px4-sitl)
 
+The planner can produce successors with its own `allow_handoff` option. It
+keeps the active candidate immutable and refreshes the matching planner
+status. It stages a successor from the terminal stationary setpoint only
+after matching permission, fresh Offboard telemetry and acceptable measured
+position, heading and speed. It reports the successor ID after the guard
+grants that candidate a lease. An expired goal, incompatible approach or
+map revision change withdraws the plan.
+
+The isolated planner-follow fixture provides the track and corridor. The
+planner generates all flight candidates, including the stationary entry and
+handoff windows. The test uses short legs and longer map and candidate ages
+for the fixed corridor under slower wall-clock simulation. Successor
+revalidation across live map revisions remains a separate integration step.
+[Planner follow fixture](../../simulation/README.md#verify-planner-generated-follow-legs)
+
 The SITL timing results measure the DDS output observed by the test
 process under the ordinary headless forest workload. Hard deadlines
 require end-to-end testing on the target companion computer under its
