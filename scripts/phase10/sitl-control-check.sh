@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ ${FOREST_SCENARIO:-} != open || ${GZ_IP:-} != 127.0.0.1 ||
+check=${1:-motion}
+scenario=${FOREST_SCENARIO:-}
+if [[ ( $scenario != open && ( $check != live-envelope || $scenario != warehouse ) ) || ${GZ_IP:-} != 127.0.0.1 ||
       ${ROS_AUTOMATIC_DISCOVERY_RANGE:-} != LOCALHOST || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
-    echo "Run inside the isolated open-forest Compose service with normal Offboard disabled." >&2
+    echo "Run inside the isolated Compose service with normal Offboard disabled and the required scenario." >&2
     exit 1
 fi
 
 export FORESTPILOT_SITL_OFFBOARD=1
-check=${1:-motion}
 logs=$(mktemp -d)
 pids=()
 
@@ -30,6 +31,8 @@ report_period=0.1
 fixture_age=20.0
 battery_age=10.0
 clearance_remap=()
+map_remap=()
+navigation_inputs='[imu]'
 if [[ $check == handoff || $check == pending-map || $check == planner-* ]]; then
     handoff=true
 fi
@@ -44,18 +47,24 @@ if [[ $check == pending-map ]]; then
     clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
     battery_age=$fixture_age
 fi
+if [[ $check == live-envelope ]]; then
+    map_remap=(-r mapping/occupancy:=/forestpilot/mapping/occupancy)
+    fixture_age=1.0
+    navigation_inputs='[imu,depth]'
+fi
 
-"$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" \
+"$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" "${map_remap[@]}" \
     -r health/imu:=/forestpilot/health/imu \
+    -r health/depth:=/forestpilot/health/depth \
     -r health/localization:=/forestpilot/health/localization -r vehicle/state:=/forestpilot/vehicle/state \
     -r vehicle/battery:=/forestpilot/vehicle/battery -p enforce_navigation:=true \
-    -p 'required_inputs:=[localization]' -p 'navigation_inputs:=[imu]' \
+    -p 'required_inputs:=[localization]' -p "navigation_inputs:=$navigation_inputs" \
     -p "max_candidate_age_sec:=$fixture_age" -p "max_map_age_sec:=$fixture_age" -p "max_battery_age_sec:=$battery_age" \
     -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" -p "report_period_sec:=$report_period" \
     >"$logs/safety.log" 2>&1 &
 pids+=("$!")
-"$safety/clearance_server" "${shared[@]}" "${clearance_remap[@]}" \
+"$safety/clearance_server" "${shared[@]}" "${clearance_remap[@]}" "${map_remap[@]}" \
     -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" -p "allow_handoff:=$handoff" \
@@ -77,17 +86,18 @@ if [[ $check == follow ]]; then
     pids+=("$!")
 fi
 
-if [[ $check == planner-* ]]; then
+if [[ $check == planner-* || $check == live-envelope ]]; then
     exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
     planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
     localization=(-r health/localization:=/forestpilot/health/localization)
-    "$exploration/target_follower" "${shared[@]}" "${odometry[@]}" "${localization[@]}" \
+    "$exploration/target_follower" "${shared[@]}" "${odometry[@]}" "${localization[@]}" "${map_remap[@]}" \
         -p target_id:=7 -p "max_input_age_sec:=$fixture_age" -p max_goal_step_m:=0.30 >"$logs/follow.log" 2>&1 &
     pids+=("$!")
-    "$planning/path_planner" "${shared[@]}" "${odometry[@]}" "${localization[@]}" \
+    "$planning/path_planner" "${shared[@]}" "${odometry[@]}" "${localization[@]}" "${map_remap[@]}" \
         -r exploration/target:=follow/target -r vehicle/state:=/forestpilot/vehicle/state \
-        -p "max_age_sec:=$fixture_age" -p goal_max_age_sec:=0.35 -p allow_detour:=false -p allow_handoff:=true \
-        -p horizon_m:=0.30 -p handoff_settle_sec:=2.5 -p "allow_map_revalidation:=$revalidate" >"$logs/planner.log" 2>&1 &
+        -p "max_age_sec:=$fixture_age" -p goal_max_age_sec:=0.35 -p allow_detour:=false -p "allow_handoff:=$handoff" \
+        -p horizon_m:=0.30 -p handoff_settle_sec:=2.5 -p "allow_map_revalidation:=$revalidate" \
+        >"$logs/planner.log" 2>&1 &
     pids+=("$!")
 fi
 

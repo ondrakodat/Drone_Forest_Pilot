@@ -1,6 +1,7 @@
 """Verify the isolated PX4 SITL command path with an observed synthetic corridor."""
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 from itertools import product
 from math import ceil, dist, floor, hypot
@@ -30,6 +31,8 @@ from forestpilot_health.relay import SECOND_NS, stamp_ns
 from forestpilot_interfaces.msg import ExplorationTarget, NavigationPermission, NavigationStatus, OccupancyGrid3D
 from forestpilot_interfaces.msg import OccupancyVoxel, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
+from forestpilot_mapping.snapshot import OccupancySnapshot
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC
 
@@ -647,6 +650,65 @@ class PendingMapFixture(HandoffFixture):
         self.report_timing(withdrawn_at)
 
 
+class LiveEnvelopeFixture(FollowFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs, scope=BASE)
+        node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy",
+                                 lambda msg: self.data.update(depth_map=msg), RETAINED)
+        self.granted = False
+        node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_grant, 5)
+
+    def record_grant(self, lease):
+        self.granted |= lease.granted
+
+    def check_live_envelope(self):
+        self.target_origin = xyz(self.data["odometry"].pose.pose.position)
+        self.motion_started = stamp_ns(self.header().stamp) - 2 * SECOND_NS
+        padding = vehicle_padding((0.66, 0.66, 0.72), 0.10, 0.05)
+        classifications = Counter()
+        hover_counts = []
+        latest = 0
+
+        def fresh_map():
+            message = self.data.get("depth_map")
+            if (message and message.voxels and message.revision > latest
+                    and 0 <= stamp_ns(self.header().stamp) - stamp_ns(message.header.stamp) <= 500_000_000):
+                return message
+            return None
+
+        for _ in range(12):
+            message = self.wait(fresh_map, "did not receive a new airborne depth map", timeout=8)
+            latest = message.revision
+            snapshot = OccupancySnapshot(message)
+            origin = xyz(self.data["odometry"].pose.pose.position)
+            destination = (origin[0] + 0.30, origin[1], origin[2])
+            result = swept_clearance(snapshot, (origin, destination), padding, 200_000)
+            classifications[result.code] += 1
+            start = snapshot.grid_point(origin)
+            radius = padding / snapshot.resolution
+            ranges = (range(floor(axis - radius), floor(axis + radius) + 1) for axis in start)
+            counts = Counter(snapshot.cell_state(index).name for index in product(*ranges))
+            hover_counts.append((counts["FREE"], sum(counts.values()), counts["UNKNOWN"]))
+
+        summary = ", ".join(f"{name.lower()}={classifications[code]}" for name, code in (
+            ("CLEAR", CheckClearance.Response.CLEAR), ("OCCUPIED", CheckClearance.Response.OCCUPIED),
+            ("UNKNOWN", CheckClearance.Response.UNKNOWN), ("OUT_OF_BOUNDS", CheckClearance.Response.OUT_OF_BOUNDS),
+            ("INVALID", CheckClearance.Response.INVALID_CANDIDATE),
+        ))
+        print(f"LIVE_ENVELOPE: scenario={os.environ['FOREST_SCENARIO']} revisions=12 "
+              f"latest_observed_voxels={snapshot.observed_count} {summary}", flush=True)
+        print(f"LIVE_HOVER: observed_free={min(row[0] for row in hover_counts)}..{max(row[0] for row in hover_counts)} "
+              f"total_voxels={min(row[1] for row in hover_counts)}..{max(row[1] for row in hover_counts)} "
+              f"unknown={min(row[2] for row in hover_counts)}..{max(row[2] for row in hover_counts)}", flush=True)
+        assert self.mode(HOLD) and not self.setpoints, "the envelope probe must observe the stock PX4 Hold"
+        if not classifications[CheckClearance.Response.CLEAR]:
+            assert not self.granted, "permission was granted with no observed free approach"
+            print("PASS: incomplete live visibility withheld follow motion permission", flush=True)
+        else:
+            print("PASS: observed a live depth map with a clear approach envelope", flush=True)
+        self.target_origin = None
+
+
 def verify(fixture, offboard_pid, check):
     fixture.wait(lambda: all(name in fixture.data for name in ("clock", "px4", "odometry"))
                  and fixture.data["px4"].pre_flight_checks_pass, "SITL preflight checks did not pass", timeout=50)
@@ -680,6 +742,8 @@ def verify(fixture, offboard_pid, check):
         fixture.follow()
     elif check == "handoff":
         fixture.handoff()
+    elif check == "live-envelope":
+        fixture.check_live_envelope()
     elif check == "pending-map":
         fixture.interrupt_handoff()
     elif check.startswith("planner-"):
@@ -699,7 +763,7 @@ def verify(fixture, offboard_pid, check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
-                                          "planner-revalidate", "pending-map"])
+                                          "planner-revalidate", "pending-map", "live-envelope"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -710,7 +774,8 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
             fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
-                       "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture}.get(
+                       "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
+                       "live-envelope": LiveEnvelopeFixture}.get(
                 args.check, Fixture,
             )
             verify(fixture(node, gcs), args.offboard_pid, args.check)
