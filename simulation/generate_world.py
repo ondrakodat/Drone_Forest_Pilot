@@ -1,4 +1,4 @@
-"""Generate a deterministic Gazebo forest world from the checked-in layouts."""
+"""Generate a deterministic Gazebo world from the checked-in layouts."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ from math import cos, sin
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-SCENARIOS = Path(__file__).with_name("scenarios") / "forest.json"
+SCENARIOS = Path(__file__).with_name("scenarios")
 WORLD_SYSTEMS = {
     "physics": "Physics",
     "user-commands": "UserCommands",
@@ -130,8 +130,11 @@ def generate_world(scenario, layout):
 
     solid(
         static_link(world, "ground"), "floor", "box", {"size": "36 36 0.5"},
-        (0, 0, -0.25, 0, 0, 0), "0.29 0.36 0.19 1",
+        (0, 0, -0.25, 0, 0, 0), layout.get("floor_color", "0.29 0.36 0.19 1"),
     )
+    if "ceiling_height" in layout:
+        solid(static_link(world, "ceiling"), "slab", "box", {"size": "22 14 0.3"},
+              (6, 0, layout["ceiling_height"] + 0.15, 0, 0, 0), "0.66 0.69 0.72 1")
     for index, tree in enumerate(layout["trees"], start=1):
         add_tree(world, index, *tree)
     for index, (x, y, length, width, height, yaw) in enumerate(layout["obstacles"], start=1):
@@ -157,7 +160,12 @@ def generate_world(scenario, layout):
 
 
 def main():
-    layouts = json.loads(SCENARIOS.read_text(encoding="utf-8"))
+    layouts = {}
+    for path in sorted(SCENARIOS.glob("*.json")):
+        for name, layout in json.loads(path.read_text(encoding="utf-8")).items():
+            if name in layouts:
+                raise ValueError(f"duplicate world scenario {name}")
+            layouts[name] = layout
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=layouts)
     parser.add_argument("output", type=Path)

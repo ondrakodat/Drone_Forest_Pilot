@@ -22,6 +22,14 @@ Phase 2 checks startup and sensor publication with the vehicle disarmed.
 Record the Git revision, sensor settings and expected traversable areas
 alongside future navigation test results.
 
+## Indoor warehouse
+
+Select `warehouse` to run the same X500 sensors and navigation interfaces
+inside an enclosed hall with a ceiling, shelf rows and an obstacle in the
+main aisle. The disarmed Gazebo checks exercise live voxel mapping, RViz
+products and independent rejection of a path through occupied geometry.
+[Warehouse coordinates](../../simulation/scenarios/indoor.json)
+
 ## Fault scenarios
 
 | Scenario | Expected check |
