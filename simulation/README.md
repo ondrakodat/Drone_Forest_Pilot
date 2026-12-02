@@ -264,6 +264,14 @@ blocked approach and a target inside stand-off. A separate disarmed Gazebo run
 verified warehouse mapping and independent collision rejection.
 [Controlled follow fixture](../scripts/phase7/check-follow.py) · [Follow leg in PX4 SITL](#verify-a-follow-leg-in-px4-sitl)
 
+Inspect the latest follow decision and the selected ID on the retained
+`follow/diagnostics` topic. It reports stale inputs, unknown or occupied
+approaches, stand-off and ready goals.
+
+```bash
+ros2 topic echo --once --qos-durability transient_local /forestpilot/follow/diagnostics
+```
+
 ## Verify path planning
 
 The forest Compose setup starts the planner alongside mapping, clearance and
@@ -434,6 +442,28 @@ adds an occupied voxel to the trajectory envelope and checks withdrawal, Hold,
 landing and disarm. The fixture enables the experimental parameter on all
 three nodes and uses a 50 ms supervisor check interval.
 [Verification results](../docs/development-environment.md#map-revalidation-in-px4-sitl)
+
+Use `pending-map` in the same isolated `open` scenario to hold a real
+successful clearance result until a harmless map change has renewed the
+incumbent lease. The fixture then releases the old result and submits a
+replacement on the new revision. It checks that the obsolete proposal is
+never granted permission or used by the adapter.
+
+## Measure the live follow envelope
+
+Use `live-envelope` in a fresh `open` or `warehouse` Compose instance with
+normal Offboard disabled. This probe uses the live depth map with airborne
+PX4 Hold, a generated selected track, and a 0.30 m proposed approach. It
+reports clearance for 12 successive map revisions and counts observed and
+unknown voxels in the hover envelope.
+
+```bash
+FOREST_SCENARIO=warehouse docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh live-envelope
+docker compose -f simulation/compose.yaml down
+```
+
+[Coverage observations](../docs/development-environment.md#live-depth-coverage-in-px4-sitl)
 
 ## Standalone X500 startup check
 

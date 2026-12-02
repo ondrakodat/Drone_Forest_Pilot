@@ -513,3 +513,30 @@ remain separate integration cases.
 A clean workspace built 12 packages and passed 62 tests. The original
 safety fixture also passed its lease, input expiry and clock reset checks.
 [Repeat the map revalidation check](../simulation/README.md#verify-map-revalidation-during-follow)
+
+## Map update during a pending successor
+
+On 2026-12-02, the `pending-map` PX4 SITL fixture held the real clearance
+server's successful response for a proposed successor. A new unobstructed
+map revision renewed the incumbent before the fixture released the old
+response. No permission or adapter activation referenced the obsolete
+successor. A replacement on the new revision moved the X500 without a mode
+change. Withdrawing the replacement stopped setpoints in 2.50 ms with no
+late setpoints observed. PX4 confirmed Hold, landed and disarmed.
+[Repeat the pending successor check](../simulation/README.md#verify-map-revalidation-during-follow)
+
+## Live depth coverage in PX4 SITL
+
+On 2026-12-02, `live-envelope` used the ordinary Gazebo camera and mapper
+with the X500 airborne in PX4 Hold. Both scenarios evaluated the complete
+envelope for a 0.30 m approach across 12 fresh depth revisions.
+
+| Scenario | Approach results | Observed free at Hover | Unknown at Hover |
+| --- | --- | ---: | ---: |
+| Open forest | 12 unknown | 23–24 of 80 | 56–57 of 80 |
+| Warehouse | 12 unknown | 24–28 of 80 | 52–56 of 80 |
+
+Both runs withheld follow permission, remained in Hold, then landed and
+disarmed. The forward depth map observed substantial space away from the
+vehicle while much of the immediate flight envelope stayed unknown.
+[Repeat the live depth coverage check](../simulation/README.md#measure-the-live-follow-envelope)
