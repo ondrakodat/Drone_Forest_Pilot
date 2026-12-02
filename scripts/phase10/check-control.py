@@ -1,8 +1,9 @@
 """Verify the isolated PX4 SITL command path with an observed synthetic corridor."""
 
 import argparse
+from copy import deepcopy
 from itertools import product
-from math import ceil, hypot
+from math import ceil, dist, hypot
 import os
 import signal
 import socket
@@ -24,12 +25,13 @@ from std_msgs.msg import Header
 from std_srvs.srv import Trigger
 
 from forestpilot_health.relay import SECOND_NS, stamp_ns
-from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, OccupancyGrid3D, OccupancyVoxel
-from forestpilot_interfaces.msg import TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.msg import ExplorationTarget, NavigationPermission, NavigationStatus, OccupancyGrid3D
+from forestpilot_interfaces.msg import OccupancyVoxel, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC
 
 BASE = "/forestpilot/verification/"
+FOLLOW = "/forestpilot/follow_check/"
 HOLD = VehicleStatus.NAVIGATION_STATE_AUTO_LOITER
 OFFBOARD = VehicleStatus.NAVIGATION_STATE_OFFBOARD
 RETAINED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -138,12 +140,43 @@ class Fixture:
         future = service.call_async(request)
         return self.wait(lambda: future.result() if future.done() else None, service.srv_name)
 
-    def command(self, code, **fields):
-        result = self.call(self.px4, CommandService.Request(request=VehicleCommand(
+    def command_request(self, code, **fields):
+        return CommandService.Request(request=VehicleCommand(
             command=code, timestamp=stamp_ns(self.header().stamp) // 1000, target_system=1, target_component=1,
             source_system=1, source_component=190, from_external=True, **fields,
-        ))).reply
+        ))
+
+    def command(self, code, **fields):
+        result = self.call(self.px4, self.command_request(code, **fields)).reply
         assert result.command == code and result.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, result
+
+    def land(self, **fields):
+        landing = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
+        status = self.data["px4"]
+        if status.arming_state == VehicleStatus.ARMING_STATE_DISARMED:
+            return
+        since = len(self.mode_changes)
+        already_landing = status.nav_state in landing
+        future = None
+        code = VehicleCommand.VEHICLE_CMD_NAV_LAND
+        if not already_landing:
+            if not self.px4.service_is_ready():
+                raise RuntimeError("PX4 command service is unavailable for landing")
+            future = self.px4.call_async(self.command_request(code, **fields))
+
+        def disarmed_after_landing():
+            if future is not None and future.done():
+                reply = future.result().reply
+                assert reply.command == code and reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, reply
+            entered = already_landing or any(mode in landing for _, mode, _ in self.mode_changes[since:])
+            return entered and self.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED
+
+        try:
+            self.wait(disarmed_after_landing, "SITL did not confirm landing and disarm", timeout=60)
+        finally:
+            if future is not None and not future.done():
+                self.px4.remove_pending_request(future)
+                future.cancel()
 
     def mode(self, mode, *, armed=True):
         status = self.data.get("px4")
@@ -161,15 +194,21 @@ class Fixture:
         return any(event["requested_mode"] == value and event["outcome"] == "confirmed"
                    for event, _ in self.events[since:])
 
+    def confirmed_hold(self, since_event, since_ack):
+        if not self.mode(HOLD):
+            return False
+        if self.confirm(HOLD, since_event):
+            return True
+        # A dropped paired service reply can still leave the broadcast ACK and mode telemetry.
+        sent = any(event["requested_mode"] == str(HOLD) and event["outcome"] == "sent"
+                   for event, _ in self.events[since_event:])
+        accepted = (VehicleCommand.VEHICLE_CMD_DO_SET_MODE, VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, 1)
+        return sent and accepted in self.acknowledgements[since_ack:]
+
     def candidate(self, distance):
-        self.revision += 1
         self.identity += 1
         header = self.header()
-        occupancy = OccupancyGrid3D(header=header, revision=self.revision, resolution=0.5, size=(12, 12, 10),
-                                    origin=Point(x=-2.5, y=-2.5, z=0.5))
-        occupancy.voxels = [OccupancyVoxel(index=cell, state=OccupancyVoxel.FREE)
-                            for cell in product(range(12), range(12), range(10))]
-        self.map.publish(occupancy)
+        self.map.publish(self.corridor())
         pose = self.data["odometry"].pose.pose
         p, q = pose.position, pose.orientation
         location, rotation = (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
@@ -189,14 +228,27 @@ class Fixture:
             linear_velocity=Vector3(x=item.velocity[0], y=item.velocity[1], z=item.velocity[2]),
             linear_acceleration=Vector3(x=item.acceleration[0], y=item.acceleration[1], z=item.acceleration[2]),
         ) for item in (first, hold, *motion, settle)]
+        self.play(points, header)
+        return location
+
+    def corridor(self):
+        self.revision += 1
+        header = self.header()
+        occupancy = OccupancyGrid3D(header=header, revision=self.revision, resolution=0.5, size=(12, 12, 10),
+                                    origin=Point(x=-2.5, y=-2.5, z=0.5))
+        occupancy.voxels = [OccupancyVoxel(index=cell, state=OccupancyVoxel.FREE)
+                            for cell in product(range(12), range(12), range(10))]
+        return occupancy
+
+    def play(self, points, header):
+        expires = stamp_ns(header.stamp) + stamp_ns(points[-1].time_from_start) + 500_000_000
         self.plan = TrajectoryCandidate(
             header=header, trajectory_id=self.identity, map_revision=self.revision, points=points,
-            expires_at=Time(nanoseconds=stamp_ns(header.stamp) + settle.elapsed_ns + 500_000_000).to_msg(),
+            expires_at=Time(nanoseconds=expires).to_msg(),
         )
         self.trajectory.publish(self.plan)
         self.wait(lambda: "permission" in self.data and self.data["permission"].granted
                   and self.data["permission"].trajectory_id == self.identity, "no safety lease")
-        return location
 
     def enter(self):
         since, before = len(self.events), len(self.setpoints)
@@ -246,6 +298,99 @@ class Fixture:
               f"late_setpoints={len(late)} withdraw_to_last_late_ms={last_after:.2f}", flush=True)
 
 
+def xyz(point):
+    return point.x, point.y, point.z
+
+
+def with_priming(points):
+    """Insert stationary time after braking, preserving the planner's motion samples."""
+    held = deepcopy(points)
+    rest = next((index for index, point in enumerate(held)
+                 if not any((*xyz(point.linear_velocity), *xyz(point.linear_acceleration)))), None)
+    if rest is None or rest == len(held) - 1:
+        raise RuntimeError("the planned leg did not include a stationary start to its approach")
+    hold_ns = 2_200_000_000
+    hold = deepcopy(held[rest])
+    hold.time_from_start = Duration(nanoseconds=stamp_ns(hold.time_from_start) + hold_ns).to_msg()
+    for point in held[rest + 1:]:
+        point.time_from_start = Duration(nanoseconds=stamp_ns(point.time_from_start) + hold_ns).to_msg()
+    settle = deepcopy(held[-1])
+    # Keep a valid stationary tail while the test waits for the track watchdog.
+    settle.time_from_start = Duration(nanoseconds=stamp_ns(settle.time_from_start) + 3_000_000_000).to_msg()
+    return [*held[:rest + 1], hold, *held[rest + 1:], settle]
+
+
+class FollowFixture(Fixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.tracks = node.create_publisher(TrackedTarget, FOLLOW + "follow/track", 1)
+        self.follow_map = node.create_publisher(OccupancyGrid3D, FOLLOW + "mapping/occupancy", RETAINED)
+        self.target_origin = None
+        self.motion_started = None
+        self.goal_withdrawn_at = None
+        node.create_subscription(ExplorationTarget, FOLLOW + "follow/target", self.record_goal, RETAINED)
+        node.create_subscription(TrajectoryCandidate, FOLLOW + "planning/candidate",
+                                 lambda msg: self.data.update(follow_candidate=msg), RETAINED)
+
+    def record_goal(self, goal):
+        self.data["follow_goal"] = goal
+        if not goal.target_id and self.plan is not None:
+            self.goal_withdrawn_at = monotonic_ns()
+            self.withdraw()
+
+    def tick(self):
+        super().tick()
+        if self.target_origin is not None:
+            header = self.header()
+            elapsed = ((stamp_ns(header.stamp) - self.motion_started) / SECOND_NS
+                       if self.motion_started is not None else 0.0)
+            x, y, z = self.target_origin
+            self.tracks.publish(TrackedTarget(
+                header=header, target_id=7, valid=True,
+                position=Point(x=x + 3.1 + min(0.55, max(0.0, elapsed) * 0.65), y=y, z=z),
+            ))
+
+    def follow(self):
+        initial = xyz(self.data["odometry"].pose.pose.position)
+        occupancy = self.corridor()
+        self.map.publish(occupancy)
+        self.follow_map.publish(occupancy)
+        self.target_origin = initial
+        settled = monotonic() + 0.5
+        self.wait(lambda: monotonic() >= settled, "observe the close target")
+        assert not self.data.get("follow_goal") or not self.data["follow_goal"].target_id
+        self.motion_started = stamp_ns(self.header().stamp)
+
+        def candidate():
+            message = self.data.get("follow_candidate")
+            if message and message.trajectory_id and message.map_revision == occupancy.revision:
+                first, last = xyz(message.points[0].pose.position), xyz(message.points[-1].pose.position)
+                if last[0] - first[0] >= 0.27 and dist(first, last) <= 0.36:
+                    return message
+            return None
+
+        planned = self.wait(candidate, "follower did not generate a bounded eastward approach")
+        assert self.data["follow_goal"].target_id == 7
+        self.identity += 1
+        self.play(with_priming(planned.points), self.header())
+        self.enter()
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.18,
+                  "Gazebo did not report movement towards the selected track")
+        moved = self.data["odometry"].pose.pose.position.x - initial[0]
+        assert self.goal_withdrawn_at is None and self.mode(OFFBOARD), "follow was withdrawn before the track was lost"
+        finish = stamp_ns(self.plan.header.stamp) + stamp_ns(self.plan.points[-1].time_from_start)
+        assert finish - stamp_ns(self.header().stamp) > SECOND_NS, "too little trajectory time remains to test track loss"
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        stopped_at = monotonic_ns()
+        self.target_origin = None
+        self.wait(lambda: self.goal_withdrawn_at is not None, "the follower did not withdraw its expired track")
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "track loss did not cause confirmed Hold")
+        self.report_timing(self.goal_withdrawn_at)
+        print(f"PASS: PX4 moved {moved:.2f} m towards the simulated target, then confirmed Hold after track loss", flush=True)
+        print(f"FOLLOW_TIMING: loss_to_goal_withdrawal_ms={(self.goal_withdrawn_at - stopped_at) / 1e6:.2f} "
+              f"loss_to_inhibited_ms={(self.inhibited_at - stopped_at) / 1e6:.2f}", flush=True)
+
+
 def verify(fixture, offboard_pid, check):
     fixture.wait(lambda: all(name in fixture.data for name in ("clock", "px4", "odometry"))
                  and fixture.data["px4"].pre_flight_checks_pass, "SITL preflight checks did not pass", timeout=50)
@@ -268,13 +413,15 @@ def verify(fixture, offboard_pid, check):
         fixture.wait(lambda: fixture.data["odometry"].pose.pose.position.x - initial[0] > 0.18,
                      "Gazebo did not report the expected eastward movement")
         moved = fixture.data["odometry"].pose.pose.position.x - initial[0]
-        since = len(fixture.events)
+        since_event, since_ack = len(fixture.events), len(fixture.acknowledgements)
         withdrawn_at = monotonic_ns()
         fixture.withdraw()
-        fixture.wait(lambda: fixture.mode(HOLD) and fixture.confirm(HOLD, since),
+        fixture.wait(lambda: fixture.confirmed_hold(since_event, since_ack),
                      "revocation did not cause an acknowledged and confirmed Hold")
         print(f"PASS: Offboard movement {moved:.2f} m east, then safety revocation and confirmed Hold", flush=True)
         fixture.report_timing(withdrawn_at)
+    elif check == "follow":
+        fixture.follow()
     else:
         fixture.candidate(0.0)
         fixture.enter()
@@ -283,17 +430,13 @@ def verify(fixture, offboard_pid, check):
                      "PX4 did not exit Offboard when the external control stream stopped")
         print(f"PASS: PX4 exited Offboard autonomously after control-link loss (mode {fixture.data['px4'].nav_state})", flush=True)
 
-    status = fixture.data["px4"]
-    landing = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
-    if status.arming_state == VehicleStatus.ARMING_STATE_ARMED and status.nav_state not in landing:
-        fixture.command(VehicleCommand.VEHICLE_CMD_NAV_LAND, **no_target)
-    fixture.wait(lambda: fixture.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED,
-                 "SITL did not land and disarm", timeout=60)
+    fixture.land(**no_target)
+    print("PASS: PX4 landed and disarmed", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["motion", "link-loss"])
+    parser.add_argument("check", choices=["motion", "link-loss", "follow"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -303,7 +446,8 @@ def main():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            verify(Fixture(node, gcs), args.offboard_pid, args.check)
+            fixture = FollowFixture if args.check == "follow" else Fixture
+            verify(fixture(node, gcs), args.offboard_pid, args.check)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

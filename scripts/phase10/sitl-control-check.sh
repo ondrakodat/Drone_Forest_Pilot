@@ -8,13 +8,14 @@ if [[ ${FOREST_SCENARIO:-} != open || ${GZ_IP:-} != 127.0.0.1 ||
 fi
 
 export FORESTPILOT_SITL_OFFBOARD=1
+check=${1:-motion}
 logs=$(mktemp -d)
 pids=()
 
 cleanup() {
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
-    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log"
+    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log" "$logs/follow.log" "$logs/planner.log"
     rmdir "$logs"
 }
 trap cleanup EXIT
@@ -39,7 +40,21 @@ pids+=("$!")
 offboard=$!
 pids+=("$offboard")
 
-if ! python3 /control-checks/check-control.py "${1:-motion}" --offboard-pid "$offboard"; then
-    tail -n 40 "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log"
+if [[ $check == follow ]]; then
+    follow_graph=(--ros-args -r __ns:=/forestpilot/follow_check -p use_sim_time:=true)
+    exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
+    planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
+    "$exploration/target_follower" "${follow_graph[@]}" "${odometry[@]}" \
+        -r health/localization:=/forestpilot/health/localization -p target_id:=7 \
+        -p max_input_age_sec:=20.0 -p max_goal_step_m:=0.32 >"$logs/follow.log" 2>&1 &
+    pids+=("$!")
+    "$planning/path_planner" "${follow_graph[@]}" "${odometry[@]}" \
+        -r health/localization:=/forestpilot/health/localization -r exploration/target:=follow/target \
+        -p max_age_sec:=20.0 -p goal_max_age_sec:=0.35 -p allow_detour:=false >"$logs/planner.log" 2>&1 &
+    pids+=("$!")
+fi
+
+if ! python3 /control-checks/check-control.py "$check" --offboard-pid "$offboard"; then
+    tail -n 40 "$logs"/*.log
     exit 1
 fi
