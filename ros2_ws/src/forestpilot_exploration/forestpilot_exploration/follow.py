@@ -2,6 +2,7 @@
 
 from math import atan2, cos, hypot, isfinite, sin
 
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion
 from nav_msgs.msg import Odometry
 from rclpy.clock import Clock, ClockType, JumpThreshold
@@ -60,8 +61,10 @@ class TargetFollower(Node):
         self.map = self.odometry = self.health = self.track = None
         self.last_revision = self.last_track_stamp = 0
         self.last_goal = None
+        self.last_diagnostic = None
         retained = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.goals = self.create_publisher(ExplorationTarget, "follow/target", retained)
+        self.diagnostics = self.create_publisher(DiagnosticArray, "follow/diagnostics", retained)
         self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained)
         self.create_subscription(Odometry, "localization/odometry", self.receive_odometry, qos_profile_sensor_data)
         self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
@@ -76,7 +79,7 @@ class TargetFollower(Node):
     def reset_epoch(self, _):
         self.map = self.odometry = self.health = self.track = None
         self.last_track_stamp = 0
-        self.withdraw()
+        self.withdraw("clock reset cleared follow inputs")
 
     def receive_map(self, msg):
         if msg.revision <= self.last_revision:
@@ -98,7 +101,7 @@ class TargetFollower(Node):
         if msg.input_name == "localization":
             self.health = msg, stamp_ns(msg.header.stamp), self.steady.now().nanoseconds
             if msg.state != InputStatus.VALID:
-                self.withdraw()
+                self.withdraw("localization health is invalid")
 
     def receive_track(self, msg):
         if msg.target_id != self.target_id:
@@ -109,7 +112,7 @@ class TargetFollower(Node):
             if self.last_track_stamp < stamp <= now and now - stamp <= self.track_age:
                 self.last_track_stamp = stamp
             self.track = None
-            self.withdraw()
+            self.withdraw("selected track observation is invalid")
             return
         if not (self.last_track_stamp < stamp <= now and now - stamp <= self.track_age):
             return
@@ -117,31 +120,54 @@ class TargetFollower(Node):
         self.track = msg, stamp, self.steady.now().nanoseconds
         self.update()
 
-    def withdraw(self):
+    def report(self, level, detail):
+        state = level, detail
+        if state == self.last_diagnostic:
+            return
+        self.last_diagnostic = state
+        self.diagnostics.publish(DiagnosticArray(
+            header=Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg()),
+            status=[DiagnosticStatus(level=level, name=self.get_fully_qualified_name(), message=detail,
+                                     values=[KeyValue(key="target_id", value=str(self.target_id))])],
+        ))
+
+    def withdraw(self, reason, *, level=DiagnosticStatus.WARN):
         if self.last_goal is not None:
             self.goals.publish(ExplorationTarget())
             self.last_goal = None
+        self.report(level, reason)
 
     def update(self):
         now = self.get_clock().now().nanoseconds
         steady = self.steady.now().nanoseconds
-        for item, max_age in ((self.map, self.input_age), (self.odometry, self.input_age),
-                              (self.health, self.input_age), (self.track, self.track_age)):
-            if item is None or not (0 < item[1] <= now and now - item[1] <= max_age and steady - item[2] <= max_age):
-                self.withdraw()
+        for item, age, name in ((self.map, self.input_age, "map"), (self.odometry, self.input_age, "odometry"),
+                                (self.health, self.input_age, "localization report"),
+                                (self.track, self.track_age, "selected track")):
+            if item is None:
+                self.withdraw(f"{name} is unavailable")
+                return
+            if not (0 < item[1] <= now and now - item[1] <= age and 0 <= steady - item[2] <= age):
+                self.withdraw(f"{name} is stale or future-dated")
                 return
         snapshot, odometry, health, track = self.map[0], self.odometry[0], self.health[0], self.track[0]
         last_valid = stamp_ns(health.last_valid_stamp)
         if (health.state != InputStatus.VALID or not 0 < last_valid <= now
                 or now - last_valid > self.input_age or odometry.header.frame_id != self.frame
                 or odometry.child_frame_id != self.base):
-            self.withdraw()
+            self.withdraw("localization status or odometry frame is invalid")
             return
         start = xyz(odometry.pose.pose.position)
-        goal = approach(start, xyz(track.position), self.standoff, self.step, self.deadband)
-        if goal is None or swept_clearance(snapshot, (start, goal[0]), self.padding,
-                                            self.max_checks).code != CheckClearance.Response.CLEAR:
-            self.withdraw()
+        target = xyz(track.position)
+        if not all(isfinite(value) for value in (*start, target[0] - start[0], target[1] - start[1])):
+            self.withdraw("relative target position is invalid")
+            return
+        goal = approach(start, target, self.standoff, self.step, self.deadband)
+        if goal is None:
+            self.withdraw("selected target is within stand-off", level=DiagnosticStatus.OK)
+            return
+        clearance = swept_clearance(snapshot, (start, goal[0]), self.padding, self.max_checks)
+        if clearance.code != CheckClearance.Response.CLEAR:
+            self.withdraw(clearance.detail)
             return
         position, yaw = goal
         key = snapshot.revision, self.track[1], position, yaw
@@ -155,6 +181,7 @@ class TargetFollower(Node):
             )),
         ))
         self.last_goal = key
+        self.report(DiagnosticStatus.OK, "selected approach goal is ready")
 
 
 def main(args=None):

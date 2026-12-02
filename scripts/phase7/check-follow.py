@@ -3,6 +3,7 @@
 from itertools import product
 from time import monotonic, time_ns
 
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import Point
 from nav_msgs.msg import Odometry
 import rclpy
@@ -29,6 +30,7 @@ def check(node):
         (ExplorationTarget, "goal", "follow/target", retained),
         (TrajectoryCandidate, "candidate", "planning/candidate", retained),
         (NavigationPermission, "permission", "safety/navigation_permission", 5),
+        (DiagnosticArray, "diagnostic", "follow/diagnostics", retained),
     ):
         node.create_subscription(kind, PREFIX + topic, lambda msg, tag=key: received.update({tag: msg}), qos)
 
@@ -90,9 +92,16 @@ def check(node):
         return ("goal" in received and not active() and "candidate" in received and "permission" in received
                 and received["candidate"].trajectory_id == 0 and not received["permission"].granted)
 
+    def diagnostic(level, detail):
+        if "diagnostic" not in received:
+            return False
+        status = received["diagnostic"].status[0]
+        return status.level == level and detail in status.message
+
     assert not wait_for(active, None, timeout=1.2)
     track_id = 7
     wait_for(leased, "selected track did not reach independent clearance and permission")
+    wait_for(lambda: diagnostic(DiagnosticStatus.OK, "approach goal is ready"), "ready diagnostic was not published")
     pose = received["goal"].goal.pose
     assert (pose.position.x, pose.position.y, pose.position.z) == (3.5, 3.5, 2.5)
     target = (8.5, 5.5, 0.0)
@@ -106,18 +115,22 @@ def check(node):
     wait_for(leased, "follow did not resume on a fresh track")
     target = None
     wait_for(withdrawn, "track expiry did not withdraw the goal and permission", timeout=1.5)
+    wait_for(lambda: diagnostic(DiagnosticStatus.WARN, "selected track is stale"), "track expiry diagnostic was absent")
     print("PASS: invalid and expired tracks withdrew the goal, timed candidate and permission")
 
     blocked = True
     next_map = 0.0
     target = (8.5, 3.5, 0.0)
     assert not wait_for(active, None, timeout=1.2)
+    wait_for(lambda: diagnostic(DiagnosticStatus.WARN, "intersects occupied voxel"), "occupied diagnostic was absent")
     blocked = False
     next_map = 0.0
     wait_for(leased, "follow did not resume with live track and clear map")
     target = (5.0, 3.5, 0.0)
     wait_for(withdrawn, "target inside stand-off did not withdraw permission")
+    wait_for(lambda: diagnostic(DiagnosticStatus.OK, "within stand-off"), "stand-off diagnostic was absent")
     print("PASS: an occupied approach and a target inside stand-off withheld motion goals")
+    print("PASS: follow diagnostics identify ready, stale, obstructed and stand-off conditions")
 
 
 def main():
