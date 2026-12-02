@@ -24,6 +24,7 @@ def launch_core(context):
     namespace = LaunchConfiguration("namespace").perform(context)
     odometry_topic = LaunchConfiguration("odometry_topic").perform(context)
     config_override = LaunchConfiguration("config").perform(context)
+    mapping_lidar_frame = LaunchConfiguration("mapping_lidar_frame").perform(context)
     safety_navigation = LaunchConfiguration("safety_navigation").perform(context) == "true"
     exploration = LaunchConfiguration("exploration").perform(context) == "true"
     follow_id = int(LaunchConfiguration("follow_target_id").perform(context))
@@ -49,6 +50,8 @@ def launch_core(context):
 
     overrides = {}
     remappings = {"localization_monitor": [("input/odometry", odometry_topic)]}
+    if mapping_lidar_frame:
+        overrides["occupancy_mapper"] = {"lidar_frame": mapping_lidar_frame}
     if follow_id:
         overrides["target_follower"] = {"target_id": follow_id}
         overrides["path_planner"] = {"allow_detour": False, "goal_max_age_sec": 0.35}
@@ -80,6 +83,7 @@ def generate_launch_description():
         DeclareLaunchArgument("odometry_topic", default_value="input/odometry"),
         DeclareLaunchArgument("perception", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("mapping", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("mapping_lidar_frame", default_value="", description="LiDAR acquisition frame for occupancy mapping"),
         DeclareLaunchArgument("clearance", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("exploration", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("follow_target_id", default_value="0", description="Selected track identity, or zero to disable follow"),

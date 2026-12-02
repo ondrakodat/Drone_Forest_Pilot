@@ -43,20 +43,39 @@ class SparseOccupancyGrid:
 
     def integrate(self, origin, endpoints, max_free_rays):
         """Apply one registered cloud, retaining hits ahead of any free evidence."""
-        if self.geometry.point_index(origin) is None:
+        observation = self.prepare_observation(origin, endpoints, max_free_rays)
+        if observation is None:
             return False
+        self.integrate_observations([observation])
+        return True
+
+    def prepare_observation(self, origin, endpoints, max_free_rays):
+        """Normalize a registered cloud and sample its free rays."""
+        if self.geometry.point_index(origin) is None:
+            return None
         start = self.geometry.grid_point(origin)
         with np.errstate(over="ignore", invalid="ignore"):
             ends = (endpoints - np.asarray(self.geometry.origin)) / self.geometry.resolution
         ends = ends[np.isfinite(ends).all(axis=1) & np.any(ends != start, axis=1)]
         if not len(ends):
-            return False
+            return None
         ends = np.ascontiguousarray(ends, dtype=np.float64)
         count = min(max_free_rays, len(ends))
         sampled = np.linspace(0, len(ends) - 1, num=count, dtype=int)
-        integrate_voxel_rays(start, ends, ends[sampled], self.geometry.size, self.cells,
-                             CellState.FREE, CellState.OCCUPIED)
-        return True
+        return start, ends, ends[sampled]
+
+    def integrate_observations(self, observations):
+        """Record all simultaneous hits before carving rays from their respective origins."""
+        options = (self.geometry.size, self.cells, CellState.FREE, CellState.OCCUPIED)
+        if len(observations) == 1:
+            start, ends, rays = observations[0]
+            integrate_voxel_rays(start, ends, rays, *options)
+        elif observations:
+            empty = np.empty((0, 3), dtype=np.float64)
+            hits = np.concatenate([ends for _, ends, _ in observations])
+            integrate_voxel_rays(observations[0][0], hits, empty, *options)
+            for start, _, rays in observations:
+                integrate_voxel_rays(start, empty, rays, *options)
 
     def snapshot(self, header, revision):
         xyz = self.geometry.origin

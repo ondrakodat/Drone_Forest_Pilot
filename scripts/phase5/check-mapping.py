@@ -102,10 +102,11 @@ def check_live(node, sample_count, tree, require_free):
           f"{int(metrics[-1][2]['cell_table_bytes'])} bytes for the voxel dictionary table; {mapper_memory()}")
 
 
-def check_faults(node):
+def check_faults(node, with_lidar):
     clock = node.create_publisher(Clock, "/clock", qos_profile_sensor_data)
     status = node.create_publisher(InputStatus, PREFIX + "health/localization", 5)
     cloud = node.create_publisher(PointCloud2, PREFIX + "sensors/depth/points", qos_profile_sensor_data)
+    lidar = node.create_publisher(PointCloud2, PREFIX + "input/lidar/points", qos_profile_sensor_data) if with_lidar else None
     transforms = TransformBroadcaster(node)
     latest = None
     now_ns = 8 * SECOND_NS
@@ -119,7 +120,8 @@ def check_faults(node):
     node.create_subscription(MarkerArray, PREFIX + "mapping/markers", lambda msg: display.update(markers=msg), 5)
     node.create_subscription(OccupancyGrid, PREFIX + "mapping/slice", lambda msg: display.update(slice=msg), 5)
 
-    def send(z=2.25, *, tf=True, valid=True, y=0.5, publish_cloud=True):
+    def send(z=2.25, *, tf=True, valid=True, y=0.5, publish_cloud=True,
+             lidar_point=None, lidar_tf=True, lidar_frame="probe_lidar", lidar_delay_ns=0):
         nonlocal now_ns
         now_ns += 50_000_000
         stamp = Time(nanoseconds=now_ns).to_msg()
@@ -135,6 +137,14 @@ def check_faults(node):
             ))
         if publish_cloud:
             cloud.publish(xyz_cloud(Header(frame_id="probe_optical", stamp=stamp), [[0.0, 0.0, z]]))
+        if lidar_point is not None:
+            if lidar_tf:
+                transforms.sendTransform(TransformStamped(
+                    header=Header(frame_id="odom", stamp=stamp), child_frame_id="probe_lidar",
+                    transform=Transform(translation=Vector3(x=4.5, y=4.5, z=0.5), rotation=Quaternion(w=1.0)),
+                ))
+            acquired = Time(nanoseconds=now_ns - lidar_delay_ns).to_msg()
+            lidar.publish(xyz_cloud(Header(frame_id=lidar_frame, stamp=acquired), [lidar_point]))
 
     wait_for(node, lambda: latest and latest.voxels, "missing initial localized cloud", send)
     snapshot = OccupancySnapshot(latest)
@@ -188,6 +198,36 @@ def check_faults(node):
     assert snapshot.cell_state((2, 1, 0)) == CellState.OCCUPIED
     print("PASS: clock rewind cleared the occupancy and RViz products, then mapped only new observations")
 
+    if not with_lidar:
+        return
+    spin_for(0.7)
+    revision = latest.revision
+    point = (-2.25, 0.0, 0.0)
+    for options in (
+        {"lidar_point": point, "lidar_tf": False},
+        {"lidar_point": point, "lidar_frame": "wrong_frame"},
+        {"lidar_point": point, "lidar_delay_ns": SECOND_NS},
+        {"lidar_point": (float("nan"), 0.0, 0.0)},
+        {"lidar_point": (-20.0, 0.0, 0.0)},
+    ):
+        spin_for(0.65, lambda: send(publish_cloud=False, **options))
+        assert latest.revision == revision, options
+    wait_for(node, lambda: latest.revision > revision, "bad LiDAR prevented fresh depth integration",
+             lambda: send(y=2.5, lidar_point=(-20.0, 0.0, 0.0)))
+    assert OccupancySnapshot(latest).cell_state((2, 2, 0)) == CellState.OCCUPIED
+    print("PASS: missing LiDAR TF, wrong frame, stale, invalid and max-range returns did not change the map")
+
+    spin_for(0.7)
+    revision = latest.revision
+    wait_for(node, lambda: latest.revision > revision, "valid LiDAR did not map when depth stopped",
+             lambda: send(publish_cloud=False, lidar_point=point))
+    snapshot = OccupancySnapshot(latest)
+    assert snapshot.cell_state((4, 4, 0)) == CellState.FREE
+    assert snapshot.cell_state((3, 4, 0)) == CellState.FREE
+    assert snapshot.cell_state((2, 4, 0)) == CellState.OCCUPIED
+    assert snapshot.cell_state((1, 4, 0)) == CellState.UNKNOWN
+    print("PASS: a recovered LiDAR return mapped from its own translated sensor origin with depth absent")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -195,6 +235,7 @@ def main():
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--tree", type=float, nargs=2)
     parser.add_argument("--require-free", action="store_true", help="Require free evidence in an open viewing direction")
+    parser.add_argument("--with-lidar", action="store_true", help="Exercise optional LiDAR input during mapper faults")
     args = parser.parse_args()
     if args.samples < 2:
         parser.error("--samples needs at least two updates")
@@ -204,7 +245,7 @@ def main():
         if args.check == "live":
             check_live(node, args.samples, args.tree, args.require_free)
         else:
-            check_faults(node)
+            check_faults(node, args.with_lidar)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

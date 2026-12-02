@@ -36,6 +36,22 @@ def test_hits_from_current_and_previous_scans_block_free_evidence():
     assert (3, 0, 0) not in mapping.cells
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_fused_clouds_record_other_sensor_hits_before_clearing_rays(reverse):
+    mapping = grid()
+    observations = [
+        mapping.prepare_observation((0.5, 0.5, 0.5), np.array([[5.5, 0.5, 0.5]]), 1),
+        mapping.prepare_observation((3.5, 1.5, 0.5), np.array([[2.5, 0.5, 0.5]]), 1),
+    ]
+    if reverse:
+        observations.reverse()
+    mapping.integrate_observations(observations)
+    assert mapping.cells == {
+        (0, 0, 0): CellState.FREE, (1, 0, 0): CellState.FREE, (3, 1, 0): CellState.FREE,
+        (2, 0, 0): CellState.OCCUPIED, (5, 0, 0): CellState.OCCUPIED,
+    }
+
+
 def test_rays_to_out_of_bounds_hits_clip_and_invalid_measurements_do_not_clear():
     mapping = grid()
     origin = (0.5, 0.5, 0.5)

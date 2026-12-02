@@ -100,11 +100,16 @@ ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-i
 pids+=("$!")
 follow_id=${FORESTPILOT_FOLLOW_TARGET_ID:-0}
 explore=true
+mapping_args=()
 if [[ $follow_id != 0 ]]; then
     explore=false
 fi
+if [[ ${FORESTPILOT_MAPPING_LIDAR:-0} == 1 ]]; then
+    mapping_args+=(mapping_lidar_frame:=lidar_link)
+fi
 ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true \
-    clearance:=true "exploration:=$explore" "follow_target_id:=$follow_id" planning:=true safety_navigation:=true &
+    clearance:=true "exploration:=$explore" "follow_target_id:=$follow_id" planning:=true safety_navigation:=true \
+    "${mapping_args[@]}" &
 pids+=("$!")
 if [[ ${FORESTPILOT_SITL_OFFBOARD:-0} == 1 ]]; then
     ros2 run forestpilot_px4 px4_sitl_offboard --ros-args -r __ns:=/forestpilot -p use_sim_time:=true &

@@ -9,6 +9,7 @@ import os
 import signal
 import socket
 from struct import pack
+from statistics import median
 from time import monotonic, monotonic_ns
 
 from diagnostic_msgs.msg import DiagnosticArray
@@ -654,31 +655,45 @@ class LiveEnvelopeFixture(FollowFixture):
     def __init__(self, node, gcs):
         super().__init__(node, gcs, scope=BASE)
         node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy",
-                                 lambda msg: self.data.update(depth_map=msg), RETAINED)
+                                 lambda msg: self.data.update(live_map=msg), RETAINED)
+        node.create_subscription(DiagnosticArray, "/forestpilot/mapping/diagnostics", self.record_mapping, 5)
         self.granted = False
         node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_grant, 5)
 
     def record_grant(self, lease):
         self.granted |= lease.granted
 
+    def record_mapping(self, message):
+        if message.status:
+            values = {item.key: item.value for item in message.status[0].values}
+            self.data["map_metrics"] = (int(values["revision"]), values)
+
     def check_live_envelope(self):
         self.target_origin = xyz(self.data["odometry"].pose.pose.position)
         self.motion_started = stamp_ns(self.header().stamp) - 2 * SECOND_NS
         padding = vehicle_padding((0.66, 0.66, 0.72), 0.10, 0.05)
         classifications = Counter()
+        sources = Counter()
         hover_counts = []
+        ray_timings = []
         latest = 0
 
         def fresh_map():
-            message = self.data.get("depth_map")
+            message = self.data.get("live_map")
+            metrics_revision, metrics = self.data.get("map_metrics", (0, {}))
             if (message and message.voxels and message.revision > latest
+                    and message.revision == metrics_revision
                     and 0 <= stamp_ns(self.header().stamp) - stamp_ns(message.header.stamp) <= 500_000_000):
-                return message
+                return message, metrics
             return None
 
         for _ in range(12):
-            message = self.wait(fresh_map, "did not receive a new airborne depth map", timeout=8)
+            message, metrics = self.wait(fresh_map, "did not receive a new airborne map with diagnostics", timeout=8)
             latest = message.revision
+            depth = int(metrics.get("depth_clouds", "1"))
+            lidar = int(metrics.get("lidar_clouds", "0"))
+            sources.update(depth=depth, lidar=lidar, fused=bool(depth and lidar))
+            ray_timings.append(float(metrics["ray_update_ms"]))
             snapshot = OccupancySnapshot(message)
             origin = xyz(self.data["odometry"].pose.pose.position)
             destination = (origin[0] + 0.30, origin[1], origin[2])
@@ -700,12 +715,16 @@ class LiveEnvelopeFixture(FollowFixture):
         print(f"LIVE_HOVER: observed_free={min(row[0] for row in hover_counts)}..{max(row[0] for row in hover_counts)} "
               f"total_voxels={min(row[1] for row in hover_counts)}..{max(row[1] for row in hover_counts)} "
               f"unknown={min(row[2] for row in hover_counts)}..{max(row[2] for row in hover_counts)}", flush=True)
+        print(f"LIVE_SOURCES: depth={sources['depth']} lidar={sources['lidar']} fused={sources['fused']} "
+              f"ray_update_ms_median={median(ray_timings):.3f} max={max(ray_timings):.3f}", flush=True)
+        if os.environ.get("FORESTPILOT_MAPPING_LIDAR") == "1":
+            assert sources["depth"] and sources["lidar"] and sources["fused"], "live sensor fusion did not occur"
         assert self.mode(HOLD) and not self.setpoints, "the envelope probe must observe the stock PX4 Hold"
         if not classifications[CheckClearance.Response.CLEAR]:
             assert not self.granted, "permission was granted with no observed free approach"
             print("PASS: incomplete live visibility withheld follow motion permission", flush=True)
         else:
-            print("PASS: observed a live depth map with a clear approach envelope", flush=True)
+            print("PASS: observed a live map with a clear approach envelope", flush=True)
         self.target_origin = None
 
 
