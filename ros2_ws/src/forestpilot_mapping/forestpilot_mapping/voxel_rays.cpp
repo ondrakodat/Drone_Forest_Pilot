@@ -9,7 +9,8 @@
 #include <limits>
 #include <memory>
 #include <new>
-#include <set>
+#include <unordered_set>
+#include <vector>
 
 namespace
 {
@@ -19,6 +20,18 @@ using Index = std::array<long long, 3>;
 using OwnedObject = std::unique_ptr<PyObject, decltype(&Py_DecRef)>;
 constexpr double kTolerance = 1e-12;
 constexpr auto kRowBytes = static_cast<Py_ssize_t>(3 * sizeof(double));
+
+struct IndexHash
+{
+  std::size_t operator()(const Index & index) const noexcept
+  {
+    // Mix each axis before combining it so neighboring voxels spread across buckets.
+    const auto x = static_cast<std::uint64_t>(index[0]) * 0x9e3779b185ebca87ULL;
+    const auto y = static_cast<std::uint64_t>(index[1]) * 0xc2b2ae3d27d4eb4fULL;
+    const auto z = static_cast<std::uint64_t>(index[2]) * 0x165667b19e3779f9ULL;
+    return static_cast<std::size_t>(x ^ y ^ z);
+  }
+};
 
 class PointBuffer
 {
@@ -78,7 +91,7 @@ OwnedObject python_key(const Index & index)
 
 bool mark_hits(const PointBuffer & endpoints, const Index & size, PyObject * cells, PyObject * occupied)
 {
-  std::set<Index> hits;
+  std::unordered_set<Index, IndexHash> hits;
   for (Py_ssize_t row = 0; row < endpoints.size(); ++row) {
     const Point point = endpoints.point(row);
     if (0 <= point[0] && point[0] < size[0] &&
@@ -89,7 +102,10 @@ bool mark_hits(const PointBuffer & endpoints, const Index & size, PyObject * cel
         static_cast<long long>(point[2])});
     }
   }
-  for (const auto & index : hits) {
+  // Preserve the dictionary insertion order used to build the RViz point lists.
+  std::vector<Index> ordered_hits(hits.begin(), hits.end());
+  std::sort(ordered_hits.begin(), ordered_hits.end());
+  for (const auto & index : ordered_hits) {
     const auto key = python_key(index);
     if (!key || PyDict_SetItem(cells, key.get(), occupied) < 0) {
       return false;
