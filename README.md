@@ -46,7 +46,7 @@ suite. [Development environment](docs/development-environment.md)
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |
 | Navigation safety | Validates motion candidates independently, issues short-lived permission, revokes it on faults and publishes semantic Hold or Land requests when applicable. |
-| PX4 SITL 1.18.0 | The Micro XRCE-DDS Agent delivers live X500 status to the ROS 2 adapter. The adapter reports expiry on shutdown and reconnects on restart. |
+| PX4 SITL 1.18.0 | The DDS adapter normalizes live X500 status and battery data. The opt-in SITL command profile executes authorized local position samples and requests Hold or Land. |
 
 ## Architecture
 
@@ -79,10 +79,10 @@ map revision before granting a lease. [Safety architecture](docs/architecture/sa
 
 ## Roadmap
 
-The simulation baseline includes frontier selection, timed local trajectory
-proposals and independent navigation supervision. Phase 10 connects the
-safety-approved command boundary to PX4 SITL. Moving-obstacle tracking
-remains a later milestone.
+The simulation baseline includes frontier selection, timed local trajectories,
+independent navigation supervision and an opt-in PX4 SITL command adapter.
+Phase 11 expands RViz visualization. Moving-obstacle tracking remains a
+later milestone.
 [Development checklist](TODO.md)
 
 ## License

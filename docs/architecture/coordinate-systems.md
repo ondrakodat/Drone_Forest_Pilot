@@ -51,5 +51,10 @@ clock. Track PX4 time separately until the adapter has valid synchronization.
 Check `health/localization` and the acquisition age before using a cached
 transform or RViz's last rendered pose.
 
+The opt-in SITL adapter estimates the translation and horizontal rotation
+between the two local frames in a stationary Hold. It then compares new
+estimates and PX4 reset counters to that alignment before using it.
+[SITL Offboard decision](../decisions/ADR-009-sitl-offboard.md)
+
 - [ROS REP 103 coordinate conventions](https://github.com/ros-infrastructure/rep/blob/master/rep-0103.rst)
 - [ROS REP 105 mobile platform frames](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)

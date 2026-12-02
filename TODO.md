@@ -796,37 +796,43 @@ and link expiry. Phase 10 connects those requests to PX4 mode commands.
 
 ## 15.1 PX4 adapter
 
-- [ ] Integrate official PX4 ROS 2 communication.
-- [ ] Document PX4 message interfaces.
-- [ ] Translate vehicle telemetry.
-- [ ] Translate vehicle status.
-- [ ] Translate normalized navigation requests.
-- [ ] Validate coordinate transformations.
-- [ ] Validate command freshness.
-- [ ] Monitor PX4 connection.
-- [ ] Handle communication loss.
+- [x] Integrate official PX4 ROS 2 communication.
+- [x] Document PX4 message interfaces.
+- [x] Translate vehicle telemetry.
+- [x] Translate vehicle status.
+- [x] Translate normalized navigation requests.
+- [x] Validate coordinate transformations.
+- [x] Validate command freshness.
+- [x] Monitor PX4 connection.
+- [x] Handle communication loss.
 
 ## 15.2 Simulation integration
 
-- [ ] Connect navigation stack to PX4 SITL.
-- [ ] Verify telemetry.
-- [ ] Verify vehicle status.
-- [ ] Verify command interface.
-- [ ] Test controlled simulated movement.
-- [ ] Test loss of communication.
-- [ ] Test safety transitions.
+- [x] Connect navigation stack to PX4 SITL.
+- [x] Verify telemetry.
+- [x] Verify vehicle status.
+- [x] Verify command interface.
+- [x] Test controlled simulated movement.
+- [x] Test loss of communication.
+- [x] Test safety transitions.
 
 ## 15.3 Hardware preparation
 
-- [ ] Document supported flight controllers.
-- [ ] Document companion computer requirements.
-- [ ] Document sensor interfaces.
-- [ ] Document power requirements.
-- [ ] Document mounting requirements.
-- [ ] Document hardware-specific calibration.
-- [ ] Document manual override requirements.
+- [x] Document supported flight controllers.
+- [x] Document companion computer requirements.
+- [x] Document sensor interfaces.
+- [x] Document power requirements.
+- [x] Document mounting requirements.
+- [x] Document hardware-specific calibration.
+- [x] Document manual override requirements.
 
 Do not enable unrestricted real-world autonomous flight as part of this phase.
+
+Phase 10 acceptance passed in the isolated SITL profile. The controlled
+open-forest fixture verified a short eastward move, a confirmed transition
+to Hold after revocation, and PX4's Return response when the control stream
+stopped. Hardware preparation is documented for future bench verification.
+[Verification record](docs/development-environment.md#phase-10-px4-sitl-verification)
 
 ---
 

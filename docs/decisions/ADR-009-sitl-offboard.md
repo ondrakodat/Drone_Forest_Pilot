@@ -1,0 +1,51 @@
+# ADR-009 — Lease-gated PX4 Offboard in simulation
+
+Status: Accepted
+
+## Context
+
+PX4 must receive a heartbeat before it can enter Offboard. The adapter can
+publish actual setpoints after PX4 enters that flight mode. ForestPilot
+also requires a short-lived navigation lease scoped to one trajectory and
+occupancy revision.
+
+## Decision
+
+- Run the command adapter only in the opt-in Gazebo/PX4 SITL profile. The
+  Compose network stays on loopback. A call to `vehicle/start_offboard`
+  requires a fresh matching lease, fresh telemetry and an already airborne,
+  stationary X500 in Hold. The adapter leaves arming and takeoff to the
+  operator or the isolated test fixture.
+- Send a position-control heartbeat during priming. Request Offboard
+  through the paired `/fmu/vehicle_command` service only with a current
+  lease. Stream positions only after the service acknowledgement and
+  matching PX4 mode telemetry. Sample the cleared straight segments at
+  the current ROS time. Send position and heading setpoints in PX4 NED.
+- Align the locally continuous ROS ENU frame with PX4's local NED
+  position and heading while stationary. Check alignment against both live
+  positions during execution. Estimator resets, invalid positioning or
+  excessive tracking error stop the stream and require a new explicit start.
+- Use Gazebo time for ROS and PX4 in the SITL profile with uXRCE-DDS
+  time translation disabled. Use monotonic receive
+  deadlines in addition to stamped lease, telemetry and command deadlines.
+  Renew the supervisor's clearance before its earliest deadline on either
+  clock so slower real-time simulation does not create periodic lease gaps.
+- Stop the setpoint and heartbeat stream on revocation, expired permission,
+  stale positioning, lost telemetry or operator mode change. Translate a
+  fresh, scoped Hold or Land request while this adapter owns Offboard.
+  Report the acknowledgement and observed mode separately. If contact is
+  lost, PX4 handles the absence of the Offboard heartbeat using its own
+  failsafe configuration.
+
+## Consequences
+
+The controlled integration fixture uses a bounded observed corridor in the
+open Gazebo forest. It supplies a stable test map and a short trajectory to
+exercise the safety-to-PX4 path with real simulated odometry and telemetry.
+Forest exploration remains subject to each new map revision and fresh
+clearance. Hardware commands and moving-vehicle replanning in changing
+forests require separate verification.
+
+- [PX4 Offboard mode and heartbeat](https://docs.px4.io/v1.18/en/flight_modes/offboard)
+- [PX4 ROS 2 clocks and command service](https://docs.px4.io/v1.18/en/ros2/user_guide)
+- [PX4 DDS topic definitions](https://docs.px4.io/v1.18/en/middleware/dds_topics)

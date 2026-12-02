@@ -47,7 +47,9 @@ publishes `safety/navigation_permission` and `safety/safe_response`, with
 combined faults on `safety/status` and changes on `safety/events`. Both
 lease expiry and a local receipt watchdog are required at the consumer.
 The independent `safety/check_clearance` service validates the padded
-sweep against its own latest fresh occupancy snapshot. Phase 10 connects
-the safety outputs to autopilot mode requests and acknowledgements.
+sweep against its own latest fresh occupancy snapshot. The opt-in SITL adapter
+connects the safety outputs to autopilot mode requests and acknowledges them
+separately from observed confirmation.
 [Supervision decision](../decisions/ADR-008-navigation-supervision.md) ·
-[Clearance decision](../decisions/ADR-005-swept-voxel-clearance.md)
+[Clearance decision](../decisions/ADR-005-swept-voxel-clearance.md) ·
+[SITL Offboard decision](../decisions/ADR-009-sitl-offboard.md)

@@ -161,22 +161,25 @@ Use `sensor_msgs/msg/BatteryState` when valid battery telemetry is available.
 Represent unavailable fields explicitly. Keep PX4 message definitions,
 offboard control and protocol time conversions inside the adapter.
 
-The Phase 1 PX4 adapter publishes `vehicle/state` from the versioned
+The PX4 adapter publishes `vehicle/state` from the versioned
 `/fmu/out/vehicle_status_v4` topic using best-effort QoS. It uses the PX4
 timestamp to reject duplicate reports and a monotonic timer to expire
 telemetry. The normalized header records the local ROS report time.
 The `connected` field indicates recent valid status from that topic.
+The adapter also normalizes `/fmu/out/battery_status_v1` to
+`vehicle/battery`. An unavailable charge estimate is reported as NaN.
 
-A separate converter prepares a PX4 setpoint from one trajectory sample
-whose ENU origin and heading already align with the autopilot's local
-frame. It converts vectors and yaw to NED and requires a timestamp in
-PX4 microseconds. The Phase 1 adapter operates in telemetry-only mode.
+The opt-in SITL command adapter reads PX4 local position and land detection.
+It aligns the ROS and PX4 local frames, pairs trajectories with fresh
+permission and uses the paired `/fmu/vehicle_command` service. When PX4
+confirms Offboard mode, it sends a position heartbeat and time-sampled
+setpoints in local NED. The telemetry-only profile is the default.
 
 - [PX4 message versioning](https://docs.px4.io/v1.18/en/ros2/px4_ros2_msg_translation_node#in-ros-applications)
 - [PX4 DDS topic definitions](https://docs.px4.io/v1.18/en/middleware/dds_topics)
 
 The safety supervisor publishes a short-lived permission scoped to the
 candidate identity and map revision. It requests a safe mode independently
-of the planning loop. Phase 10 connects these outputs to the adapter's
-command boundary and adds reporting for the autopilot response.
-[Safety contract](safety-architecture.md)
+of the planning loop. The SITL adapter publishes the command result and
+observed mode on `vehicle/offboard/diagnostics`.
+[Safety contract](safety-architecture.md) · [SITL Offboard decision](../decisions/ADR-009-sitl-offboard.md)

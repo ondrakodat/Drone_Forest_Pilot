@@ -249,6 +249,37 @@ docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh p
 
 [Navigation supervision design](../docs/decisions/ADR-008-navigation-supervision.md)
 
+## Verify the PX4 SITL command path
+
+Start a fresh isolated Compose instance with `FOREST_SCENARIO=open` and
+leave `FORESTPILOT_SITL_OFFBOARD` at its default value of `0`. Set the
+environment variable before `up` in Bash or PowerShell. Use the rebuilt
+simulation image from the [quick start](../README.md#quick-start).
+
+```bash
+FOREST_SCENARIO=open docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh
+docker compose -f simulation/compose.yaml down
+```
+
+In PowerShell, use `$env:FOREST_SCENARIO = 'open'` before the `up` command.
+The fixture emits a loopback ground-station heartbeat, uses stock SITL
+arming and takeoff, and supplies a fixed synthetic corridor to its own
+safety supervisor. It uses live Gazebo odometry and the actual PX4 command
+service. The verification namespace gives its fixed map and trajectory
+enough time to run at a low simulation real-time factor. It checks
+matching permission, timed position output and Hold
+after revocation. Repeat the commands with a fresh Compose instance and
+pass `link-loss` to `sitl-control-check.sh` to verify PX4's response to
+a stopped external control stream.
+
+To start the normal command adapter with the forest stack, set
+`FORESTPILOT_SITL_OFFBOARD=1` before Compose startup. The
+`/forestpilot/vehicle/start_offboard` service still requires an armed X500
+in airborne Hold and a current safety lease. Diagnostic topic
+`/forestpilot/vehicle/offboard/diagnostics` reports acknowledgement and
+telemetry confirmation. [SITL Offboard design](../docs/decisions/ADR-009-sitl-offboard.md)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

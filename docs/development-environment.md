@@ -288,3 +288,18 @@ passed.
 | Live Gazebo and PX4 SITL | The disarmed X500 reported valid sensor and vehicle data in the medium forest. Permission stayed denied. Stopping SITL expired the link and still yielded no permission. Hold and Land responses were verified through ROS messages and synthetic mode feedback in the controlled fixture. |
 
 [Reproduce the safety checks](../simulation/README.md#verify-navigation-safety)
+
+## Phase 10 PX4 SITL verification
+
+On 2026-12-02, the ROS 2 Jazzy workspace built all 11 packages and passed
+47 tests. The checked runtime used the PX4 SITL 1.18.0 container, the pinned
+PX4 ROS message definitions and the existing Micro XRCE-DDS agent.
+
+| Check | Result |
+| --- | --- |
+| Telemetry and frames | The DDS service and versioned telemetry were available. The ROS graph reported vehicle state, charge fraction, local pose and land detection. Vehicle state expired after SITL stopped. Unit tests covered translation, heading rotation, loss of frame alignment and exact lease matching. |
+| Controlled motion and veto | The open forest fixture kept the start inhibited while disarmed. After stock PX4 takeoff and Hold, the independently cleared candidate moved the X500 east by at least 0.18 m in Gazebo. Withdrawal stopped setpoint output, and PX4 acknowledged and confirmed Hold. |
+| Control link loss | In a fresh test, the runner stopped the command adapter during confirmed Offboard. PX4 detected the missing heartbeat and entered Return under its SITL failsafe configuration. It landed and disarmed. |
+| Scope | The routed movement used a controlled occupancy fixture with live odometry and telemetry. A moving mission with a changing live map and flight on physical hardware require separate verification. |
+
+[Reproduce the SITL command checks](../simulation/README.md#verify-the-px4-sitl-command-path)
