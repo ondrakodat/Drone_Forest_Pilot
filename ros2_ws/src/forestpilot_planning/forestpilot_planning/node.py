@@ -1,0 +1,262 @@
+"""Publish global routes and timed candidates from fresh goals, map and odometry."""
+
+from dataclasses import fields
+from math import isfinite, sqrt
+from time import time_ns
+
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Vector3
+from nav_msgs.msg import Odometry, Path
+from rclpy.clock import Clock, ClockType, JumpThreshold
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from std_msgs.msg import Header
+
+from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, seconds_parameter, stamp_ns
+from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, NavigationStatus, OccupancyGrid3D
+from forestpilot_interfaces.msg import TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
+from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_planning.candidate import validate_candidate
+from forestpilot_planning.global_path import plan_route
+from forestpilot_planning.local_motion import MotionLimits, brake, local_trajectory, rotate, unit, validate_motion
+
+
+def xyz(vector):
+    return vector.x, vector.y, vector.z
+
+
+def rotation(quaternion):
+    return unit((*xyz(quaternion), quaternion.w))
+
+
+def pose_message(position, orientation):
+    return Pose(
+        position=Point(x=position[0], y=position[1], z=position[2]),
+        orientation=Quaternion(x=orientation[0], y=orientation[1], z=orientation[2], w=orientation[3]),
+    )
+
+
+def vector_message(vector):
+    return Vector3(x=vector[0], y=vector[1], z=vector[2])
+
+
+class PathPlanner(Node):
+    def __init__(self):
+        super().__init__("path_planner")
+        self.frame = self.declare_parameter("map_frame", "odom").value
+        self.base = self.declare_parameter("base_frame", "base_link").value
+        if self.frame == self.base or any(not f or f.startswith("/") for f in (self.frame, self.base)):
+            raise ValueError("map and base frames must be distinct and nonempty without leading slashes")
+        self.dimensions = self.declare_parameter("vehicle_dimensions_m", [0.66, 0.66, 0.72]).value
+        self.margin = self.declare_parameter("safety_margin_m", 0.10).value
+        self.uncertainty = self.declare_parameter("uncertainty_m", 0.05).value
+        vehicle_padding(self.dimensions, self.margin, self.uncertainty)
+        self.position_error = self.declare_parameter("max_position_stddev_m", 0.25).value
+        self.attitude_error = self.declare_parameter("max_attitude_stddev_rad", 0.35).value
+        if not all(isfinite(value) and value > 0 for value in (self.position_error, self.attitude_error)):
+            raise ValueError("localization standard deviation limits must be finite and positive")
+        self.max_expansions = self.declare_parameter("max_expansions", 8_000).value
+        self.max_checks = self.declare_parameter("max_voxel_checks", 200_000).value
+        if min(self.max_expansions, self.max_checks) <= 0:
+            raise ValueError("planner search limits must be positive")
+        defaults = MotionLimits()
+        self.limits = MotionLimits(**{
+            field.name: self.declare_parameter(field.name, getattr(defaults, field.name)).value
+            for field in fields(defaults)
+        })
+        self.max_age = round(seconds_parameter(self, "max_age_sec", 0.75) * SECOND_NS)
+        self.refresh = round(seconds_parameter(self, "refresh_period_sec", 0.4) * SECOND_NS)
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.map = self.odometry = self.health = self.goal = None
+        self.last_revision = self.trajectory_id = self.last_plan_at = 0
+        self.last_request = self.last_status = None
+        self.clock_reset = self.get_clock().create_jump_callback(
+            JumpThreshold(min_forward=None, min_backward=Duration(nanoseconds=-1), on_clock_change=True),
+            post_callback=self.reset_epoch,
+        )
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.paths = self.create_publisher(Path, "planning/global_path", qos)
+        self.candidates = self.create_publisher(TrajectoryCandidate, "planning/candidate", qos)
+        self.status = self.create_publisher(NavigationStatus, "planning/status", qos)
+        self.diagnostics = self.create_publisher(DiagnosticArray, "planning/diagnostics", 5)
+        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos)
+        self.create_subscription(ExplorationTarget, "exploration/target", self.receive_goal, qos)
+        self.create_subscription(Odometry, "localization/odometry", self.receive_odometry, qos_profile_sensor_data)
+        self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
+        self.create_timer(seconds_parameter(self, "update_period_sec", 0.1), self.update, clock=self.steady)
+
+    def reset_epoch(self, _):
+        self.map = self.odometry = self.health = self.goal = None
+        self.last_request = None
+        self.clear(NavigationStatus.INACTIVE, "ROS clock reset")
+
+    def receive_map(self, msg):
+        if msg.revision <= self.last_revision:
+            return
+        try:
+            snapshot = OccupancySnapshot(msg)
+            if snapshot.frame != self.frame or (
+                self.map is not None and snapshot.observed_count and snapshot.stamp < self.map[0].stamp
+            ):
+                raise ValueError("occupancy frame or acquisition stamp does not match the current map")
+        except ValueError as error:
+            self.map = None
+            self.clear(NavigationStatus.REJECTED, str(error), msg.revision)
+            return
+        self.last_revision = msg.revision
+        self.map = (snapshot, self.steady.now().nanoseconds) if snapshot.observed_count else None
+
+    def receive_odometry(self, msg):
+        self.odometry = msg, self.steady.now().nanoseconds
+
+    def receive_health(self, msg):
+        if msg.input_name == "localization":
+            self.health = msg, self.steady.now().nanoseconds
+
+    def receive_goal(self, msg):
+        self.goal = (msg, self.steady.now().nanoseconds) if msg.target_id else None
+        if self.goal is None:
+            self.last_request = None
+            self.clear(NavigationStatus.INACTIVE, "waiting for an exploration target")
+
+    def require_fresh(self, ros_now, steady_now):
+        for item, name in ((self.map, "map"), (self.odometry, "odometry"),
+                           (self.health, "localization report"), (self.goal, "goal")):
+            if item is None:
+                raise ValueError(f"{name} is unavailable")
+            value, receipt = item
+            if name == "map":
+                stamp = value.stamp
+            elif name == "goal":
+                stamp = stamp_ns(value.goal.header.stamp)
+            else:
+                stamp = stamp_ns(value.header.stamp)
+            if not (0 < stamp <= ros_now and ros_now - stamp <= self.max_age
+                    and steady_now - receipt <= self.max_age):
+                raise ValueError(f"{name} is stale or future-dated")
+        health = self.health[0]
+        last_valid = stamp_ns(health.last_valid_stamp)
+        if health.state != InputStatus.VALID or not 0 < last_valid <= ros_now <= last_valid + self.max_age:
+            raise ValueError("localization health is invalid or expired")
+
+    def inputs(self, ros_now, steady_now):
+        self.require_fresh(ros_now, steady_now)
+        snapshot, odometry, target = self.map[0], self.odometry[0], self.goal[0]
+        if target.map_revision != snapshot.revision:
+            raise ValueError("waiting for an exploration target for the latest map revision")
+        if target.goal.header.frame_id != self.frame or odometry.header.frame_id != self.frame or odometry.child_frame_id != self.base:
+            raise ValueError("goal or odometry uses the wrong frame")
+        initial, goal = odometry.pose.pose, target.goal.pose
+        if not (is_unit_quaternion(initial.orientation) and is_unit_quaternion(goal.orientation)):
+            raise ValueError("invalid localization or goal orientation")
+        start, end = xyz(initial.position), xyz(goal.position)
+        body_velocity = xyz(odometry.twist.twist.linear)
+        covariance = odometry.pose.covariance[0::7]
+        if (not all(isfinite(value) for value in (*start, *end, *body_velocity))
+                or not all(isfinite(value) and value >= 0 for value in covariance)):
+            raise ValueError("invalid localization, goal position or localization covariance")
+        sigma = sqrt(max(covariance[:3]))
+        if sigma > self.position_error or sqrt(max(covariance[3:])) > self.attitude_error:
+            raise ValueError("localization uncertainty exceeds the planning limit")
+        initial_rotation = rotation(initial.orientation)
+        padding = vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
+        return (snapshot, target.target_id, start, end, initial_rotation, rotation(goal.orientation),
+                rotate(body_velocity, initial_rotation), padding)
+
+    def report(self, header, state, detail, revision, candidate_id=0, target_id=0, expanded=0):
+        key = state, detail, revision, candidate_id, target_id
+        if self.last_status == key:
+            return
+        self.last_status = key
+        self.status.publish(NavigationStatus(
+            header=header, state=state, detail=detail, map_revision=revision, trajectory_id=candidate_id,
+        ))
+        severity = DiagnosticStatus.WARN if state == NavigationStatus.REJECTED else DiagnosticStatus.OK
+        self.diagnostics.publish(DiagnosticArray(header=header, status=[DiagnosticStatus(
+            name=self.get_fully_qualified_name(), level=severity, message=detail,
+            values=[KeyValue(key=name, value=str(value)) for name, value in (
+                ("target_id", target_id), ("trajectory_id", candidate_id),
+                ("map_revision", revision), ("expanded_voxels", expanded),
+            )],
+        )]))
+
+    def clear(self, state, detail, revision=0, target_id=0, expanded=0):
+        if self.last_status == (state, detail, revision, 0, target_id):
+            return
+        header = Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
+        self.paths.publish(Path(header=header))
+        self.candidates.publish(TrajectoryCandidate(header=header, map_revision=revision))
+        self.report(header, state, detail, revision, target_id=target_id, expanded=expanded)
+
+    def update(self):
+        if self.goal is None:
+            self.clear(NavigationStatus.INACTIVE, "waiting for an exploration target")
+            return
+        steady_now = self.steady.now().nanoseconds
+        revision = self.map[0].revision if self.map is not None else 0
+        target_id = self.goal[0].target_id
+        try:
+            snapshot, target_id, start, goal, initial, final, velocity, padding = self.inputs(
+                self.get_clock().now().nanoseconds, steady_now,
+            )
+        except ValueError as error:
+            self.last_request = None
+            self.clear(NavigationStatus.REJECTED, str(error), revision, target_id)
+            return
+        request = revision, target_id, start, goal, initial, final, velocity, padding
+        if request == self.last_request and steady_now - self.last_plan_at < self.refresh:
+            return
+        self.last_request, self.last_plan_at = request, steady_now
+        expanded = 0
+        try:
+            braking = brake(start, initial, velocity, self.limits)
+            stop = braking[-1].position
+            braking_sweep = swept_clearance(snapshot, (start, stop), padding, self.max_checks)
+            if braking_sweep.code != CheckClearance.Response.CLEAR:
+                raise ValueError(f"stopping segment rejected: {braking_sweep.detail}")
+            route = plan_route(snapshot, stop, goal, padding, self.max_expansions, self.max_checks)
+            expanded = route.expanded
+            if not route.points:
+                raise ValueError(route.detail)
+            samples = local_trajectory(snapshot, route.points, braking, final, padding, self.limits, self.max_checks)
+            sweep = swept_clearance(snapshot, (sample.position for sample in samples), padding, self.max_checks)
+            if sweep.code != CheckClearance.Response.CLEAR:
+                raise ValueError(f"timed candidate rejected: {sweep.detail}")
+            now = self.get_clock().now()
+            self.require_fresh(now.nanoseconds, self.steady.now().nanoseconds)
+            self.publish_plan(now, snapshot, target_id, route, samples, initial, final, start)
+        except ValueError as error:
+            self.clear(NavigationStatus.REJECTED, str(error), revision, target_id, expanded)
+
+    def publish_plan(self, now, snapshot, target_id, route, samples, initial, final, start):
+        header = Header(frame_id=self.frame, stamp=now.to_msg())
+        self.trajectory_id = max(time_ns(), self.trajectory_id + 1)
+        expiry = now + Duration(nanoseconds=samples[-1].elapsed_ns + self.refresh)
+        candidate = TrajectoryCandidate(
+            header=header, trajectory_id=self.trajectory_id, map_revision=snapshot.revision,
+            expires_at=expiry.to_msg(),
+            points=[TrajectoryPoint(
+                pose=pose_message(sample.position, sample.orientation),
+                linear_velocity=vector_message(sample.velocity),
+                linear_acceleration=vector_message(sample.acceleration),
+                time_from_start=Duration(nanoseconds=sample.elapsed_ns).to_msg(),
+            ) for sample in samples],
+        )
+        error = validate_candidate(candidate, self.frame, snapshot.revision, now.nanoseconds)
+        error = error or validate_motion(candidate.points, self.limits)
+        if error:
+            raise ValueError(error)
+        waypoints = route.points if start == route.points[0] else (start, *route.points)
+        path = [PoseStamped(header=header, pose=pose_message(p, initial)) for p in waypoints[:-1]]
+        path.append(PoseStamped(header=header, pose=pose_message(waypoints[-1], final)))
+        self.paths.publish(Path(header=header, poses=path))
+        self.candidates.publish(candidate)
+        self.report(header, NavigationStatus.CANDIDATE_READY, route.detail, snapshot.revision,
+                    candidate.trajectory_id, target_id, route.expanded)
+
+
+def main(args=None):
+    run_node(PathPlanner, args)

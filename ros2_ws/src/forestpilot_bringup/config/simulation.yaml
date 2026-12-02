@@ -58,6 +58,17 @@
     horizontal_fov_rad: 1.274
     vertical_fov_rad: 1.013
     sensor_offset_m: [0.13233, 0.0, 0.26078]
+/**/path_planner:
+  ros__parameters:
+    map_frame: odom
+    base_frame: base_link
+    vehicle_dimensions_m: [0.66, 0.66, 0.72]
+    safety_margin_m: 0.10
+    uncertainty_m: 0.05
+    horizon_m: 3.0
+    max_speed_mps: 1.0
+    max_acceleration_mps2: 0.8
+    max_angular_speed_radps: 0.8
 /**/safety_supervisor:
   ros__parameters:
     required_inputs: [imu, localization]

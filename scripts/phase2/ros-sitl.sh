@@ -97,7 +97,7 @@ pids+=("$!")
 ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link \
     --ros-args -r __node:=sim_imu_transform &
 pids+=("$!")
-ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true clearance:=true exploration:=true &
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true clearance:=true exploration:=true planning:=true &
 pids+=("$!")
 
 wait -n "${pids[@]}"
