@@ -82,7 +82,8 @@ EOF
 
 /opt/forestpilot-xrce/bin/MicroXRCEAgent udp4 -p 8888 &
 pids+=("$!")
-ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot &
+ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot \
+    -p use_sim_time:=true -p telemetry_timeout_sec:=3.0 &
 pids+=("$!")
 ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -p "config_file:=$bridge_config" &
 pids+=("$!")
@@ -97,7 +98,8 @@ pids+=("$!")
 ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link \
     --ros-args -r __node:=sim_imu_transform &
 pids+=("$!")
-ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true clearance:=true exploration:=true planning:=true &
+ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true \
+    clearance:=true exploration:=true planning:=true safety_navigation:=true &
 pids+=("$!")
 
 wait -n "${pids[@]}"

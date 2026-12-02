@@ -66,3 +66,7 @@ def test_motion_validator_rejects_bad_samples_and_impossible_intervals():
     start.linear_velocity.x = start.linear_acceleration.x = 0.0
     finish.pose.position.x = 1.2
     assert "displacement" in validate_motion((start, finish), MotionLimits())
+    finish.pose.position.x = 0.0
+    finish.pose.orientation.z = 1.0
+    finish.pose.orientation.w = 0.0
+    assert "angular speed" in validate_motion((start, finish), MotionLimits())

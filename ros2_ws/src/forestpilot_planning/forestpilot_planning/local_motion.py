@@ -1,7 +1,7 @@
 """Generate bounded, time-parameterized motion along observed-free segments."""
 
 from dataclasses import dataclass
-from math import acos, ceil, dist, hypot, isfinite, sin, sqrt
+from math import acos, asin, ceil, dist, hypot, isfinite, sin, sqrt
 
 from forestpilot_health.relay import SECOND_NS, stamp_ns
 from forestpilot_interfaces.srv import CheckClearance
@@ -177,7 +177,9 @@ def validate_motion(points, limits):
         position = point.pose.position
         velocity = point.linear_velocity
         acceleration = point.linear_acceleration
-        current = (position.x, position.y, position.z), (velocity.x, velocity.y, velocity.z)
+        rotation = point.pose.orientation
+        orientation = unit((rotation.x, rotation.y, rotation.z, rotation.w))
+        current = (position.x, position.y, position.z), (velocity.x, velocity.y, velocity.z), orientation
         elapsed = stamp_ns(point.time_from_start)
         if hypot(*current[1]) > limits.max_speed_mps + 1e-8:
             return "sample exceeds the linear speed limit"
@@ -189,6 +191,9 @@ def validate_motion(points, limits):
                 return "sample displacement exceeds the linear speed limit"
             if dist(current[1], previous[2]) > limits.max_acceleration_mps2 * seconds + 1e-8:
                 return "sample velocity change exceeds the linear acceleration limit"
+            chord = min(dist(orientation, previous[3]), dist(orientation, tuple(-value for value in previous[3])))
+            if 4 * asin(min(1.0, chord / 2)) > limits.max_angular_speed_radps * seconds + 1e-8:
+                return "sample orientation change exceeds the angular speed limit"
         previous = elapsed, *current
     if hypot(*previous[2]) > 1e-8:
         return "local candidate must end at rest"

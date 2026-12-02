@@ -168,12 +168,12 @@ class PathPlanner(Node):
 
     def report(self, header, state, detail, revision, candidate_id=0, target_id=0, expanded=0):
         key = state, detail, revision, candidate_id, target_id
-        if self.last_status == key:
-            return
-        self.last_status = key
         self.status.publish(NavigationStatus(
             header=header, state=state, detail=detail, map_revision=revision, trajectory_id=candidate_id,
         ))
+        if self.last_status == key:
+            return
+        self.last_status = key
         severity = DiagnosticStatus.WARN if state == NavigationStatus.REJECTED else DiagnosticStatus.OK
         self.diagnostics.publish(DiagnosticArray(header=header, status=[DiagnosticStatus(
             name=self.get_fully_qualified_name(), level=severity, message=detail,
@@ -184,11 +184,10 @@ class PathPlanner(Node):
         )]))
 
     def clear(self, state, detail, revision=0, target_id=0, expanded=0):
-        if self.last_status == (state, detail, revision, 0, target_id):
-            return
         header = Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
-        self.paths.publish(Path(header=header))
-        self.candidates.publish(TrajectoryCandidate(header=header, map_revision=revision))
+        if self.last_status != (state, detail, revision, 0, target_id):
+            self.paths.publish(Path(header=header))
+            self.candidates.publish(TrajectoryCandidate(header=header, map_revision=revision))
         self.report(header, state, detail, revision, target_id=target_id, expanded=expanded)
 
     def update(self):

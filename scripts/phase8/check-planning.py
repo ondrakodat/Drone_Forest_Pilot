@@ -102,7 +102,7 @@ class Fixture:
         status, candidate, path = (self.data.get(key) for key in ("status", "candidate", "global_path"))
         return (status and candidate and path and status.state == state and detail in status.detail
                 and not candidate.trajectory_id and not candidate.points and not path.poses
-                and status.header == candidate.header == path.header)
+                and status.map_revision == candidate.map_revision and candidate.header == path.header)
 
     def independent_check(self, candidate):
         assert self.clearance.wait_for_service(timeout_sec=5)
