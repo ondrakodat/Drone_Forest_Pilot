@@ -58,10 +58,11 @@ class SparseOccupancyGrid:
                              CellState.FREE, CellState.OCCUPIED)
         return True
 
-    def snapshot(self, header, revision):
+    def snapshot(self, header, revision, *, voxels=None):
+        if voxels is None:
+            voxels = [OccupancyVoxel(index=index, state=int(state)) for index, state in sorted(self.cells.items())]
         xyz = self.geometry.origin
         return OccupancyGrid3D(
             header=header, revision=revision, resolution=self.geometry.resolution,
-            origin=Point(x=xyz[0], y=xyz[1], z=xyz[2]), size=self.geometry.size,
-            voxels=[OccupancyVoxel(index=index, state=int(state)) for index, state in sorted(self.cells.items())],
+            origin=Point(x=xyz[0], y=xyz[1], z=xyz[2]), size=self.geometry.size, voxels=voxels,
         )

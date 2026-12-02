@@ -109,12 +109,15 @@ def check_faults(node):
     transforms = TransformBroadcaster(node)
     latest = None
     now_ns = 8 * SECOND_NS
+    display = {}
 
     def receive(message):
         nonlocal latest
         latest = message
 
     node.create_subscription(OccupancyGrid3D, PREFIX + "mapping/occupancy", receive, 5)
+    node.create_subscription(MarkerArray, PREFIX + "mapping/markers", lambda msg: display.update(markers=msg), 5)
+    node.create_subscription(OccupancyGrid, PREFIX + "mapping/slice", lambda msg: display.update(slice=msg), 5)
 
     def send(z=2.25, *, tf=True, valid=True, y=0.5, publish_cloud=True):
         nonlocal now_ns
@@ -166,6 +169,16 @@ def check_faults(node):
     wait_for(node, lambda: latest.revision > revision and not latest.voxels, "clock rewind did not clear map",
              lambda: clock.publish(Clock()))
     assert stamp_ns(latest.header.stamp) == 0
+
+    def reset_display():
+        return (len(display) == 2 and stamp_ns(display["slice"].header.stamp) == 0
+                and all(stamp_ns(marker.header.stamp) == 0 for marker in display["markers"].markers))
+
+    wait_for(node, reset_display, "clock rewind did not publish reset RViz products")
+    assert set(display["slice"].data) == {-1}
+    assert {marker.ns: marker.action for marker in display["markers"].markers} == {
+        "free": Marker.DELETE, "occupied": Marker.DELETE, "bounds": Marker.ADD,
+    }
     reset_revision = latest.revision
     now_ns = SECOND_NS
     wait_for(node, lambda: latest.revision > reset_revision and latest.voxels, "map did not recover after clock rewind",
@@ -173,7 +186,7 @@ def check_faults(node):
     snapshot = OccupancySnapshot(latest)
     assert snapshot.cell_state((2, 0, 0)) == CellState.UNKNOWN
     assert snapshot.cell_state((2, 1, 0)) == CellState.OCCUPIED
-    print("PASS: clock rewind published a new empty revision, then mapped only new observations")
+    print("PASS: clock rewind cleared the occupancy and RViz products, then mapped only new observations")
 
 
 def main():
