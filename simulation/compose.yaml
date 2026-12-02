@@ -10,6 +10,7 @@ services:
       GZ_IP: 127.0.0.1
       GZ_PARTITION: forestpilot
       FOREST_SCENARIO: ${FOREST_SCENARIO:-medium}
+      FORESTPILOT_FOLLOW_TARGET_ID: ${FORESTPILOT_FOLLOW_TARGET_ID:-0}
       FORESTPILOT_SITL_OFFBOARD: ${FORESTPILOT_SITL_OFFBOARD:-0}
     volumes:
       - ../scripts/phase2:/checks:ro

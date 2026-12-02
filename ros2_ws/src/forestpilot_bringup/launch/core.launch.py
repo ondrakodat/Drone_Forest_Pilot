@@ -25,6 +25,10 @@ def launch_core(context):
     odometry_topic = LaunchConfiguration("odometry_topic").perform(context)
     config_override = LaunchConfiguration("config").perform(context)
     safety_navigation = LaunchConfiguration("safety_navigation").perform(context) == "true"
+    exploration = LaunchConfiguration("exploration").perform(context) == "true"
+    follow_id = int(LaunchConfiguration("follow_target_id").perform(context))
+    if not 0 <= follow_id < 2**63 or (follow_id and exploration):
+        raise ValueError("follow_target_id must be nonnegative and follow and exploration are mutually exclusive")
     default_config = Path(get_package_share_directory("forestpilot_bringup")) / "config"
     config = Path(config_override) if config_override else default_config / f"{profile}.yaml"
     if not config.is_file():
@@ -34,12 +38,23 @@ def launch_core(context):
         nodes += PERCEPTION_NODES
     if LaunchConfiguration("mapping").perform(context) == "true":
         nodes += (("forestpilot_mapping", "occupancy_mapper"),)
-    if LaunchConfiguration("clearance").perform(context) == "true":
+    if follow_id or LaunchConfiguration("clearance").perform(context) == "true":
         nodes += (("forestpilot_safety", "clearance_server"),)
-    if LaunchConfiguration("exploration").perform(context) == "true":
+    if exploration:
         nodes += (("forestpilot_exploration", "frontier_explorer"),)
-    if LaunchConfiguration("planning").perform(context) == "true":
+    if follow_id:
+        nodes += (("forestpilot_exploration", "target_follower"),)
+    if follow_id or LaunchConfiguration("planning").perform(context) == "true":
         nodes += (("forestpilot_planning", "path_planner"),)
+
+    overrides = {}
+    remappings = {"localization_monitor": [("input/odometry", odometry_topic)]}
+    if follow_id:
+        overrides["target_follower"] = {"target_id": follow_id}
+        overrides["path_planner"] = {"allow_detour": False, "goal_max_age_sec": 0.35}
+        remappings["path_planner"] = [("exploration/target", "follow/target")]
+    if safety_navigation or follow_id:
+        overrides["safety_supervisor"] = {"enforce_navigation": True}
 
     return [
         LogInfo(msg=f"ForestPilot profile={profile}, namespace={namespace}, odometry={odometry_topic}, parameters={config}"),
@@ -49,9 +64,8 @@ def launch_core(context):
                 executable=executable,
                 name=executable,
                 namespace=namespace,
-                parameters=[str(config), {"enforce_navigation": True}]
-                if executable == "safety_supervisor" and safety_navigation else [str(config)],
-                remappings=[("input/odometry", odometry_topic)] if executable == "localization_monitor" else [],
+                parameters=[str(config), *([overrides[executable]] if executable in overrides else [])],
+                remappings=remappings.get(executable, []),
                 output="screen",
             )
             for package, executable in nodes
@@ -68,6 +82,7 @@ def generate_launch_description():
         DeclareLaunchArgument("mapping", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("clearance", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("exploration", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("follow_target_id", default_value="0", description="Selected track identity, or zero to disable follow"),
         DeclareLaunchArgument("planning", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("safety_navigation", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("config", default_value="", description="Override the ROS parameter profile"),

@@ -68,6 +68,8 @@ class PathPlanner(Node):
             for field in fields(defaults)
         })
         self.max_age = round(seconds_parameter(self, "max_age_sec", 0.75) * SECOND_NS)
+        self.goal_max_age = round(seconds_parameter(self, "goal_max_age_sec", self.max_age / SECOND_NS) * SECOND_NS)
+        self.allow_detour = self.declare_parameter("allow_detour", True).value
         self.refresh = round(seconds_parameter(self, "refresh_period_sec", 0.4) * SECOND_NS)
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.map = self.odometry = self.health = self.goal = None
@@ -120,7 +122,7 @@ class PathPlanner(Node):
         self.goal = (msg, self.steady.now().nanoseconds) if msg.target_id else None
         if self.goal is None:
             self.last_request = None
-            self.clear(NavigationStatus.INACTIVE, "waiting for an exploration target")
+            self.clear(NavigationStatus.INACTIVE, "waiting for a navigation goal")
 
     def require_fresh(self, ros_now, steady_now):
         for item, name in ((self.map, "map"), (self.odometry, "odometry"),
@@ -134,8 +136,8 @@ class PathPlanner(Node):
                 stamp = stamp_ns(value.goal.header.stamp)
             else:
                 stamp = stamp_ns(value.header.stamp)
-            if not (0 < stamp <= ros_now and ros_now - stamp <= self.max_age
-                    and steady_now - receipt <= self.max_age):
+            age = self.goal_max_age if name == "goal" else self.max_age
+            if not (0 < stamp <= ros_now and ros_now - stamp <= age and steady_now - receipt <= age):
                 raise ValueError(f"{name} is stale or future-dated")
         health = self.health[0]
         last_valid = stamp_ns(health.last_valid_stamp)
@@ -146,7 +148,7 @@ class PathPlanner(Node):
         self.require_fresh(ros_now, steady_now)
         snapshot, odometry, target = self.map[0], self.odometry[0], self.goal[0]
         if target.map_revision != snapshot.revision:
-            raise ValueError("waiting for an exploration target for the latest map revision")
+            raise ValueError("waiting for a navigation goal for the latest map revision")
         if target.goal.header.frame_id != self.frame or odometry.header.frame_id != self.frame or odometry.child_frame_id != self.base:
             raise ValueError("goal or odometry uses the wrong frame")
         initial, goal = odometry.pose.pose, target.goal.pose
@@ -192,7 +194,7 @@ class PathPlanner(Node):
 
     def update(self):
         if self.goal is None:
-            self.clear(NavigationStatus.INACTIVE, "waiting for an exploration target")
+            self.clear(NavigationStatus.INACTIVE, "waiting for a navigation goal")
             return
         steady_now = self.steady.now().nanoseconds
         revision = self.map[0].revision if self.map is not None else 0
@@ -216,7 +218,8 @@ class PathPlanner(Node):
             braking_sweep = swept_clearance(snapshot, (start, stop), padding, self.max_checks)
             if braking_sweep.code != CheckClearance.Response.CLEAR:
                 raise ValueError(f"stopping segment rejected: {braking_sweep.detail}")
-            route = plan_route(snapshot, stop, goal, padding, self.max_expansions, self.max_checks)
+            route = plan_route(snapshot, stop, goal, padding, self.max_expansions, self.max_checks,
+                               allow_detour=self.allow_detour)
             expanded = route.expanded
             if not route.points:
                 raise ValueError(route.detail)

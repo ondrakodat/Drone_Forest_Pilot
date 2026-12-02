@@ -98,8 +98,13 @@ pids+=("$!")
 ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link \
     --ros-args -r __node:=sim_imu_transform &
 pids+=("$!")
+follow_id=${FORESTPILOT_FOLLOW_TARGET_ID:-0}
+explore=true
+if [[ $follow_id != 0 ]]; then
+    explore=false
+fi
 ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true \
-    clearance:=true exploration:=true planning:=true safety_navigation:=true &
+    clearance:=true "exploration:=$explore" "follow_target_id:=$follow_id" planning:=true safety_navigation:=true &
 pids+=("$!")
 if [[ ${FORESTPILOT_SITL_OFFBOARD:-0} == 1 ]]; then
     ros2 run forestpilot_px4 px4_sitl_offboard --ros-args -r __ns:=/forestpilot -p use_sim_time:=true &

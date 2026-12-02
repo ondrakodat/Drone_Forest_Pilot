@@ -19,6 +19,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SafetyEvent.msg"
   "msg/SafetyStatus.msg"
   "msg/SafeResponseRequest.msg"
+  "msg/TrackedTarget.msg"
   "msg/TrajectoryCandidate.msg"
   "msg/TrajectoryPoint.msg"
   "msg/VehicleState.msg"

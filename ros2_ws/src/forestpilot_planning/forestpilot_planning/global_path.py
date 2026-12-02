@@ -18,7 +18,7 @@ class Route:
     expanded: int = 0
 
 
-def plan_route(snapshot, start, goal, padding, max_expansions, max_voxel_checks):
+def plan_route(snapshot, start, goal, padding, max_expansions, max_voxel_checks, *, allow_detour=True):
     start, goal = tuple(start), tuple(goal)
     if not all(len(point) == 3 and all(isfinite(axis) for axis in point) for point in (start, goal)):
         return Route((), "route endpoints must be finite 3D positions")
@@ -31,6 +31,8 @@ def plan_route(snapshot, start, goal, padding, max_expansions, max_voxel_checks)
     direct = swept_clearance(snapshot, (start, goal), padding, max_voxel_checks)
     if direct.code == RESULT.CLEAR:
         return Route((start, goal) if start != goal else (start,), "direct known-free route")
+    if not allow_detour:
+        return Route((), f"direct route rejected: {direct.detail}")
     remaining = max_voxel_checks - direct.checked_cells
     for cell, point in ((first, start), (last, goal)):
         result = swept_clearance(snapshot, (point, snapshot.center(cell)), padding, remaining)

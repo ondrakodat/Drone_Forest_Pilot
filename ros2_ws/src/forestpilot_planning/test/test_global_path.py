@@ -50,3 +50,11 @@ def test_direct_route_and_search_budget():
     limited = plan_route(snapshot, start, goal, 0.2, 500, 5)
     assert not limited.points and "budget" in limited.detail
     assert not plan_route(snapshot, start, (4.5, 3.5, 2.5), 0.2, 500, 200).points
+
+
+def test_direct_only_mode_rejects_an_obstacle_that_the_explorer_can_route_around():
+    start, goal = (2.5, 3.5, 2.5), (6.5, 3.5, 2.5)
+    snapshot = grid(occupied={(4, 3, 2)})
+    assert plan_route(snapshot, start, goal, 0.2, 500, 20_000).points
+    direct = plan_route(snapshot, start, goal, 0.2, 500, 20_000, allow_detour=False)
+    assert not direct.points and "intersects occupied" in direct.detail
