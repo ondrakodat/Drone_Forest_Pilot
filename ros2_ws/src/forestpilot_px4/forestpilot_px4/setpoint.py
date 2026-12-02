@@ -11,6 +11,17 @@ def ned_vector(vector):
     return [vector.y, vector.x, -vector.z]
 
 
+def ned_yaw(orientation):
+    q = orientation
+    if not is_unit_quaternion(q):
+        raise ValueError("point requires a unit orientation")
+    yaw_sin = 2 * (q.w * q.z + q.x * q.y)
+    yaw_cos = 1 - 2 * (q.y * q.y + q.z * q.z)
+    if abs(yaw_sin) + abs(yaw_cos) < 1e-8:
+        raise ValueError("the vehicle forward axis has no defined heading")
+    return remainder(pi / 2 - atan2(yaw_sin, yaw_cos), 2 * pi)
+
+
 def to_setpoint(point, timestamp_us):
     """Build a PX4 message for inspection and tests."""
     if not isinstance(timestamp_us, int) or not 0 < timestamp_us < 2**64:
@@ -22,19 +33,12 @@ def to_setpoint(point, timestamp_us):
     if not all(isfinite(value) and abs(value) <= 3.402823466e38 for value in position + velocity + acceleration):
         raise ValueError("point contains values outside PX4 float32 range")
 
-    q = point.pose.orientation
-    if not is_unit_quaternion(q):
-        raise ValueError("point requires a unit orientation")
-    yaw_sin = 2 * (q.w * q.z + q.x * q.y)
-    yaw_cos = 1 - 2 * (q.y * q.y + q.z * q.z)
-    if abs(yaw_sin) + abs(yaw_cos) < 1e-8:
-        raise ValueError("the vehicle forward axis has no defined heading")
     return TrajectorySetpoint(
         timestamp=timestamp_us,
         position=position,
         velocity=velocity,
         acceleration=acceleration,
-        yaw=remainder(pi / 2 - atan2(yaw_sin, yaw_cos), 2 * pi),
+        yaw=ned_yaw(point.pose.orientation),
         jerk=[float("nan")] * 3,
         yawspeed=float("nan"),
     )
