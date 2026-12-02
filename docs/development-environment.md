@@ -448,3 +448,26 @@ Continuous trajectory replacement with a live changing map remains a
 separate flight test.
 
 [Repeat the selected-target SITL check](../simulation/README.md#verify-a-follow-leg-in-px4-sitl)
+
+## Trajectory handoff in PX4 SITL
+
+On 2026-12-02, the headless `open` scenario used an opt-in safety supervisor
+and C++ adapter with a fixed synthetic free corridor. A discontinuous
+successor left the incumbent lease and Offboard session in effect. The
+supervisor then independently cleared a continuous successor and the
+adapter activated it without leaving Offboard. The X500 moved 0.14 m east.
+Publishing another map revision caused inhibition and Hold. The X500 landed
+and disarmed at the end of the run.
+
+| Observation | Result |
+| --- | ---: |
+| Valid proposal to adapter activation | 238.83 ms |
+| New map publication to adapter inhibition | 75.10 ms |
+| Setpoints received between map publication and inhibition | 2 |
+| Setpoints received during the quiet period after confirmed Hold | 0 |
+
+Successor candidates came from the fixture. The test covered one map revision
+during the successful transition and revocation when that revision changed.
+A clean workspace built 12 packages and passed 57 tests. The original safety
+fixture also passed invalid input, lease expiry and clock reset checks.
+[Repeat the handoff check](../simulation/README.md#verify-trajectory-handoff-in-px4-sitl)

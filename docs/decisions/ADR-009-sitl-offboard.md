@@ -41,6 +41,15 @@ occupancy revision.
   Sample that fixed buffer from the timer. Verify explicit withdrawals in
   the receiving callbacks and expire permissions using both clocks. The
   Python safety supervisor remains the independent source of permission.
+- Enable same-revision handoff explicitly with `allow_handoff` on the
+  supervisor and adapter. Send one higher-ID candidate on
+  `planning/successor` while the incumbent remains authorized. The
+  supervisor checks the proposal and its connection to the outgoing
+  setpoint, then obtains independent clearance in a separate request.
+  The adapter activates the staged trajectory only while both exact
+  leases are current and the interpolated position, heading and velocity
+  differ by at most 0.1 m, 0.1 rad and 0.2 m/s respectively. A new map
+  revision invalidates both leases under the ordinary map checks.
 
 ## Consequences
 
@@ -50,6 +59,15 @@ exercise the safety-to-PX4 path with real simulated odometry and telemetry.
 Forest exploration remains subject to each new map revision and fresh
 clearance. Hardware commands and moving-vehicle replanning in changing
 forests require separate verification.
+
+A successor proposal is a candidate ready for independent evaluation. Keep
+the incumbent planner status current until the supervisor first grants the
+successor a lease. Then publish status for the successor ID. The supervisor
+can use the fresh proposal to cover this short message transition. An
+explicit planner rejection or withdrawal still stops execution. An empty
+message on `planning/successor` cancels a staged proposal. Use increasing
+identities across the normal and successor channels.
+[Handoff fixture](../../simulation/README.md#verify-trajectory-handoff-in-px4-sitl)
 
 The SITL timing results measure the DDS output observed by the test
 process under the ordinary headless forest workload. Hard deadlines

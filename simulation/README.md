@@ -375,6 +375,26 @@ requires the adapter to inhibit after that withdrawal, PX4 to confirm Hold,
 and the setpoint stream to stay quiet. The fixture then lands and disarms.
 [Verification results](../docs/development-environment.md#selected-target-follow-in-px4-sitl)
 
+## Verify trajectory handoff in PX4 SITL
+
+Start a fresh isolated Compose instance in the `open` layout with the
+normal command adapter disabled. Run the `handoff` test to verify two
+overlapping execution windows on one fixed corridor revision.
+
+```bash
+FOREST_SCENARIO=open docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh handoff
+docker compose -f simulation/compose.yaml down
+```
+
+The test rejects a discontinuous proposal while the current lease remains
+in effect. It then independently clears a continuous successor, verifies
+that PX4 moves on it without leaving Offboard, and updates the occupancy
+revision to exercise revocation, Hold and disarm. The verification graph
+supplies successor candidates and enables handoff on the supervisor and
+adapter. Ordinary planner launch continues to use its existing goal path.
+[Authority handoff design](../docs/decisions/ADR-009-sitl-offboard.md) · [Verification results](../docs/development-environment.md#trajectory-handoff-in-px4-sitl)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream
