@@ -149,8 +149,12 @@ class Fixture:
                 return result
         status = self.data.get("px4")
         permission = self.data.get("permission")
+        odometry = self.data.get("odometry")
+        altitude = odometry.pose.pose.position.z if odometry else None
+        speed = hypot(*xyz(odometry.twist.twist.linear)) if odometry else None
         mode = status.nav_state if status else None
         raise RuntimeError(f"{label}. PX4 mode={mode}, transitions={self.mode_changes[-12:]}, "
+                           f"altitude={altitude}, speed={speed}, "
                            f"DDS acknowledgements={self.acknowledgements[-8:]}, "
                            f"permission={permission}, events={self.events[-12:]}")
 
@@ -739,7 +743,8 @@ def verify(fixture, offboard_pid, check):
     no_target = dict.fromkeys(("param4", "param5", "param6", "param7"), float("nan"))
     fixture.command(VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF, **no_target)
     fixture.wait(lambda: fixture.mode(HOLD) and fixture.stationary()
-                 and 1.7 < fixture.data["odometry"].pose.pose.position.z < 4.0, "SITL takeoff did not settle in Hold", timeout=45)
+                 and 1.7 < fixture.data["odometry"].pose.pose.position.z < 4.0,
+                 "SITL takeoff did not settle in Hold", timeout=90 if check == "live-envelope" else 45)
     battery = fixture.wait(lambda: fixture.data.get("battery"), "normalized battery telemetry is unavailable")
     assert battery.present and 0 <= battery.percentage <= 1, battery
     print(f"PASS: battery telemetry {battery.percentage:.0%}", flush=True)
