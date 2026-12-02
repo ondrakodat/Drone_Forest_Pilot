@@ -551,6 +551,7 @@ This is one of the central components of ForestPilot.
 - [x] Preserve unknown space where no observation exists.
 - [x] Handle invalid depth measurements.
 - [x] Prevent invalid sensor data from clearing occupied space.
+- [x] Fuse opt-in LiDAR and depth observations at their calibrated acquisition poses.
 
 ## 10.3 Mapping performance
 
@@ -622,6 +623,7 @@ Selected-target follow now has separate verification from dynamic avoidance.
 - [x] Revalidate the executing route across controlled map revisions and verify Hold on a blocked route in PX4 SITL.
 - [x] Reject a delayed successful clearance response after the pending successor's map revision changes.
 - [x] Measure live depth coverage of an airborne follow envelope in the forest and warehouse.
+- [x] Compare live map coverage and ray update latency with optional LiDAR.
 - [x] Report why the selected follow goal is withheld through retained ROS diagnostics.
 - [ ] Establish observed free coverage of the full follow envelope and verify sustained follow with a live map.
 - [ ] Integrate onboard detection and identity tracking for people and vehicles.

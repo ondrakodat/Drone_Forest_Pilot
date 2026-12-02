@@ -364,6 +364,26 @@ workspace.
 
 [Reproduce the mapping benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
 
+### Deduplicating occupied hits before sorting
+
+The C++ hit pass now groups repeated voxels in a hash set, then sorts the
+unique keys before updating the map. The ordered keys preserve the insertion
+order consumed by the RViz point lists. The replay timed three alternating
+runs of each implementation, with 80 measured updates per run and the
+simulator stopped. The LiDAR workload used 2,353 beams from a separate
+simulated sensor origin.
+
+| Replay | Earlier median | Updated median | Earlier p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Depth | 3.973 ms | 3.548 ms | 5.583 ms | 5.208 ms |
+| Depth and LiDAR | 4.819 ms | 4.165 ms | 6.042 ms | 5.945 ms |
+
+The table gives the middle run value for each statistic. Each workload
+matched the earlier build's occupancy digest and dictionary insertion order
+across every replay map, ending at 13,962 observed voxels with depth and
+16,361 with both sensors. The 12 mapping tests passed in the rebuilt package.
+A separate clean workspace built 12 packages and passed all 64 tests.
+
 ## Occupancy publication timing
 
 On 2026-12-02, the publication benchmark alternated changed and unchanged
@@ -539,4 +559,28 @@ envelope for a 0.30 m approach across 12 fresh depth revisions.
 Both runs withheld follow permission, remained in Hold, then landed and
 disarmed. The forward depth map observed substantial space away from the
 vehicle while much of the immediate flight envelope stayed unknown.
+
+The opt-in LiDAR comparison used the same camera and safety graph and
+reported the actual sensor contributors for each revision. These figures
+are snapshots from separate simulator runs. Hover drift can change which
+voxel boundaries the vehicle envelope intersects.
+
+| Scenario | Mapper inputs | Revisions with both sensors | Latest observed voxels | Unknown approaches | Ray update median / maximum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Open forest | Depth | 0 of 12 | 4,231 | 12 of 12 | 4.878 / 13.301 ms |
+| Open forest | Depth and LiDAR | 9 of 12 | 6,790 | 12 of 12 | 5.035 / 18.344 ms |
+| Warehouse | Depth | 0 of 12 | 8,421 | 12 of 12 | 8.363 / 15.837 ms |
+| Warehouse | Depth and LiDAR | 5 of 12 | 8,957 | 12 of 12 | 10.490 / 26.932 ms |
+
+Both LiDAR runs withheld follow permission, remained in Hold throughout
+the probe, then landed and disarmed. The warehouse needed a longer
+wall-clock wait for the same airborne altitude and velocity criteria.
+The comparison used the C++ voxel integration prior to the occupied-hit
+deduplication optimization.
+
+The synthetic ROS fault fixture tested missing acquisition-time LiDAR TF,
+wrong frame, stale samples, invalid XYZ and maximum-range returns. Those
+inputs left the map unchanged. Fresh depth still updated with an invalid
+LiDAR scan. A recovered LiDAR return mapped with depth absent, from its
+own translated origin, and left the cells beyond the hit unknown.
 [Repeat the live depth coverage check](../simulation/README.md#measure-the-live-follow-envelope)

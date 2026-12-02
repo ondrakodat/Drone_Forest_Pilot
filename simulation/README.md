@@ -141,6 +141,7 @@ digest as well as the per-update median and p95.
 
 ```bash
 python3 scripts/phase5/benchmark-voxel-rays.py
+python3 scripts/phase5/benchmark-voxel-rays.py --with-lidar
 ```
 
 [Recorded replay and live timings](../docs/development-environment.md#voxel-ray-traversal-timing)
@@ -173,6 +174,11 @@ The mapper defaults to 0.4 m voxels in `odom` over a 36 × 36 × 10 m volume.
 For native ROS bringup, pass `perception:=true mapping:=true` to the core
 launch when using a compatible depth source. Override the `occupancy_mapper`
 parameters in the selected ROS profile to change geometry or update rate.
+Pass `mapping_lidar_frame:=lidar_link` to integrate optional LiDAR returns
+from `/forestpilot/input/lidar/points` at their acquisition poses. Use the
+sensor's calibrated frame and match the mapper's `min_lidar_range_m` and
+`max_lidar_range_m` to its physical range. `max_lidar_free_rays` limits the
+ray traversal budget per update.
 [Mapping frame and update rules](../docs/decisions/ADR-003-mapping-approach.md)
 
 On a desktop on the same ROS graph as the mapper, open RViz in mapping mode.
@@ -452,10 +458,11 @@ never granted permission or used by the adapter.
 ## Measure the live follow envelope
 
 Use `live-envelope` in a fresh `open` or `warehouse` Compose instance with
-normal Offboard disabled. This probe uses the live depth map with airborne
+normal Offboard disabled. This probe uses the live occupancy map with airborne
 PX4 Hold, a generated selected track, and a 0.30 m proposed approach. It
 reports clearance for 12 successive map revisions and counts observed and
-unknown voxels in the hover envelope.
+unknown voxels in the hover envelope. It also reports which streams
+contributed to each sampled revision and timing statistics for ray updates.
 
 ```bash
 FOREST_SCENARIO=warehouse docker compose -f simulation/compose.yaml up -d
@@ -463,6 +470,9 @@ docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh b
 docker compose -f simulation/compose.yaml down
 ```
 
+Repeat in a fresh instance with `FORESTPILOT_MAPPING_LIDAR=1` on the `up`
+command to include the Gazebo X500 LiDAR. The probe allows up to 90 seconds
+of wall time for takeoff to settle in Hold in slower headless simulations.
 [Coverage observations](../docs/development-environment.md#live-depth-coverage-in-px4-sitl)
 
 ## Standalone X500 startup check

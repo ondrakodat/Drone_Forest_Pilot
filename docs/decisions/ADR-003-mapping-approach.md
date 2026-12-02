@@ -22,14 +22,21 @@ until a map reset. Free cells describe ray evidence at the configured
 resolution. Vehicle clearance is evaluated separately in a later phase.
 [Voxel traversal paper](https://www.eecs.yorku.ca/~amana/research/grid.pdf)
 
-The mapper transforms and filters depth endpoints in Python. Its C++
+An optional LiDAR stream uses the raw cloud in the calibrated acquisition
+frame. Each stream has its own queue and ray budget. Require recent
+localization and a transform for each cloud's acquisition time. Mark all
+hits from the accepted batch before tracing free rays from the corresponding
+sensor origins. The revision is stamped with the newest integrated cloud.
+LiDAR returns at the configured maximum range contribute no evidence.
+
+The mapper transforms and filters sensor endpoints in Python. Its C++
 module reads contiguous float64 buffers, adds distinct occupied hits to
 the sparse dictionary, then traverses the selected free-space rays. It
 stops each ray at the first occupied cell and follows the frontier
 iterator's rules for ties, bounds and positive-length crossings.
 [Traversal measurements](../development-environment.md#voxel-ray-traversal-timing)
 
-Publish a coherent map revision at each accepted acquisition. A backwards
+Publish one coherent map revision per accepted batch. A backwards
 ROS clock jump clears the grid and publishes an empty revision, stamped at
 the new clock time. Consumers use the acquisition stamp and revision to
 reject expired or superseded maps. Revisions use an increasing wall-time
