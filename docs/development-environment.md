@@ -333,3 +333,33 @@ waiting for a PX4 service acknowledgement. The adapter withheld setpoints
 and PX4 confirmed Hold.
 
 [Reproduce the timing measurement](../simulation/README.md#verify-the-px4-sitl-command-path)
+
+## Voxel ray traversal timing
+
+On 2026-12-02, the deterministic replay ran 40 measured updates after
+four warm-up updates. Each update had 12,736 endpoints and selected up to
+384 free-space rays. Both versions wrote the same occupancy after every
+scan. The benchmark printed the same SHA-256 digest and ended with 13,811
+observed voxels in each version.
+
+| Metric | Python integration | Batched C++ integration |
+| --- | ---: | ---: |
+| Replay integration, median | 36.832 ms | 4.213 ms |
+| Replay integration, p95 | 44.933 ms | 5.218 ms |
+| Live Gazebo integration, median | 36.166 ms | 2.528 ms |
+| Live Gazebo integration, p95 | 56.904 ms | 3.470 ms |
+| Live Gazebo publication, p95 | 77.862 ms | 45.904 ms |
+| Live update rate | 3.08 Hz | 3.48 Hz |
+
+Integration timing covers endpoint preparation, occupied hits and
+free-space traversal. The live figures come from one 24-update run per
+version in the medium forest with a configured integration period of
+250 ms. Cloud decoding, publication and simulation pacing also affect the
+live update rate. The live check observed free, occupied and unknown
+voxels and valid RViz products. The fault fixture verified invalid depth,
+missing acquisition-time TF, localization loss and recovery, and a clock
+rewind. A clean workspace built all 11 packages and passed 52 tests. The
+mapper also built and loaded its extension when rebuilt in an existing
+workspace.
+
+[Reproduce the mapping benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)

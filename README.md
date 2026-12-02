@@ -41,7 +41,7 @@ suite. [Development environment](docs/development-environment.md)
 | Localization in RViz | Visualizes the accepted Gazebo pose and vehicle orientation with acquisition-stamped TF. The launch accepts a replaceable odometry source. |
 | Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
 | Gazebo Harmonic | Seven deterministic forest layouts run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
-| 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
+| 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF, with batched C++ updates for hits and free-space rays. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |

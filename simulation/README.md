@@ -131,8 +131,18 @@ in its ROS container to inspect observed voxel counts, processing latency,
 update frequency and memory.
 
 ```sh
-docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /mapping-checks/check-mapping.py live
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh python3 /mapping-checks/check-mapping.py live --samples 24 --require-free
 ```
+
+For a repeatable comparison, source the ROS 2 workspace and replay the
+deterministic depth workload with the live simulation stopped. Compare the
+digest as well as the per-update median and p95.
+
+```bash
+python3 scripts/phase5/benchmark-voxel-rays.py
+```
+
+[Recorded replay and live timings](../docs/development-environment.md#voxel-ray-traversal-timing)
 
 The mapper defaults to 0.4 m voxels in `odom` over a 36 × 36 × 10 m volume.
 For native ROS bringup, pass `perception:=true mapping:=true` to the core
