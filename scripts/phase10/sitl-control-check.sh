@@ -25,8 +25,12 @@ adapter="$(ros2 pkg prefix forestpilot_px4)/lib/forestpilot_px4"
 shared=(--ros-args -r __ns:=/forestpilot/verification -p use_sim_time:=true)
 odometry=(-r localization/odometry:=/forestpilot/localization/odometry)
 handoff=false
-if [[ $check == handoff ]]; then
+fixture_age=20.0
+if [[ $check == handoff || $check == planner-follow ]]; then
     handoff=true
+fi
+if [[ $check == planner-follow ]]; then
+    fixture_age=30.0
 fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" \
@@ -34,11 +38,11 @@ fi
     -r health/localization:=/forestpilot/health/localization -r vehicle/state:=/forestpilot/vehicle/state \
     -r vehicle/battery:=/forestpilot/vehicle/battery -p enforce_navigation:=true \
     -p 'required_inputs:=[localization]' -p 'navigation_inputs:=[imu]' \
-    -p max_candidate_age_sec:=20.0 -p max_map_age_sec:=20.0 -p max_battery_age_sec:=10.0 \
+    -p "max_candidate_age_sec:=$fixture_age" -p "max_map_age_sec:=$fixture_age" -p max_battery_age_sec:=10.0 \
     -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     >"$logs/safety.log" 2>&1 &
 pids+=("$!")
-"$safety/clearance_server" "${shared[@]}" -p max_map_age_sec:=20.0 >"$logs/clearance.log" 2>&1 &
+"$safety/clearance_server" "${shared[@]}" -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" -p "allow_handoff:=$handoff" >"$logs/offboard.log" 2>&1 &
 offboard=$!
@@ -55,6 +59,20 @@ if [[ $check == follow ]]; then
     "$planning/path_planner" "${follow_graph[@]}" "${odometry[@]}" \
         -r health/localization:=/forestpilot/health/localization -r exploration/target:=follow/target \
         -p max_age_sec:=20.0 -p goal_max_age_sec:=0.35 -p allow_detour:=false >"$logs/planner.log" 2>&1 &
+    pids+=("$!")
+fi
+
+if [[ $check == planner-follow ]]; then
+    exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
+    planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
+    localization=(-r health/localization:=/forestpilot/health/localization)
+    "$exploration/target_follower" "${shared[@]}" "${odometry[@]}" "${localization[@]}" \
+        -p target_id:=7 -p "max_input_age_sec:=$fixture_age" -p max_goal_step_m:=0.30 >"$logs/follow.log" 2>&1 &
+    pids+=("$!")
+    "$planning/path_planner" "${shared[@]}" "${odometry[@]}" "${localization[@]}" \
+        -r exploration/target:=follow/target -r vehicle/state:=/forestpilot/vehicle/state \
+        -p "max_age_sec:=$fixture_age" -p goal_max_age_sec:=0.35 -p allow_detour:=false -p allow_handoff:=true \
+        -p horizon_m:=0.30 -p handoff_settle_sec:=2.5 >"$logs/planner.log" 2>&1 &
     pids+=("$!")
 fi
 

@@ -39,6 +39,26 @@ class Sample:
     acceleration: tuple
 
 
+def stationary_windows(samples, priming_ns, settle_ns, max_points):
+    """Reserve stationary time for entry and for independent successor admission."""
+    if len(samples) + bool(priming_ns) + bool(settle_ns) > max_points:
+        raise ValueError("stationary windows exceed the local sample budget")
+    timed = list(samples)
+    if priming_ns:
+        stop = next((index for index, point in enumerate(timed)
+                     if point.velocity == ORIGIN and point.acceleration == ORIGIN), len(timed))
+        if stop >= len(timed) - 1:
+            raise ValueError("entry priming requires a stationary point before the approach")
+        rest = timed[stop]
+        timed = [*timed[:stop + 1], Sample(rest.elapsed_ns + priming_ns, rest.position, rest.orientation, ORIGIN, ORIGIN),
+                 *(Sample(point.elapsed_ns + priming_ns, point.position, point.orientation, point.velocity,
+                          point.acceleration) for point in timed[stop + 1:])]
+    final = timed[-1]
+    if settle_ns:
+        timed.append(Sample(final.elapsed_ns + settle_ns, final.position, final.orientation, ORIGIN, ORIGIN))
+    return timed, final.elapsed_ns
+
+
 def cross(a, b):
     x, y, z = a
     i, j, k = b

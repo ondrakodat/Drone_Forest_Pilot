@@ -1,7 +1,7 @@
 """Publish global routes and timed candidates from fresh goals, map and odometry."""
 
-from dataclasses import fields
-from math import isfinite, sqrt
+from dataclasses import dataclass, fields
+from math import asin, dist, hypot, isfinite, sqrt
 from time import time_ns
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -14,14 +14,15 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from std_msgs.msg import Header
 
 from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, seconds_parameter, stamp_ns
-from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, NavigationStatus, OccupancyGrid3D
-from forestpilot_interfaces.msg import TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, NavigationPermission, NavigationStatus
+from forestpilot_interfaces.msg import OccupancyGrid3D, TrajectoryCandidate, TrajectoryPoint, VehicleState
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
 from forestpilot_planning.candidate import validate_candidate
 from forestpilot_planning.global_path import plan_route
 from forestpilot_planning.local_motion import MotionLimits, brake, local_trajectory, rotate, unit, validate_motion
+from forestpilot_planning.local_motion import stationary_windows
 
 
 def xyz(vector):
@@ -41,6 +42,30 @@ def pose_message(position, orientation):
 
 def vector_message(vector):
     return Vector3(x=vector[0], y=vector[1], z=vector[2])
+
+
+@dataclass(frozen=True)
+class PublishedPlan:
+    candidate: TrajectoryCandidate
+    path: Path
+    target_id: int
+    detail: str
+    expanded: int
+    settled_at: int
+
+
+def endpoint_matches_goal(position, endpoint, goal):
+    remaining = tuple(end - start for start, end in zip(position, endpoint))
+    if hypot(*remaining) <= 0.1:
+        return True
+    desired = tuple(end - start for start, end in zip(position, goal))
+    length = hypot(*desired)
+    if length <= 0.1:
+        return False
+    direction = tuple(axis / length for axis in desired)
+    along = sum(axis * forward for axis, forward in zip(remaining, direction))
+    lateral = hypot(*(axis - along * forward for axis, forward in zip(remaining, direction)))
+    return 0 <= along <= length + 0.1 and lateral <= 0.1
 
 
 class PathPlanner(Node):
@@ -70,11 +95,18 @@ class PathPlanner(Node):
         self.max_age = round(seconds_parameter(self, "max_age_sec", 0.75) * SECOND_NS)
         self.goal_max_age = round(seconds_parameter(self, "goal_max_age_sec", self.max_age / SECOND_NS) * SECOND_NS)
         self.allow_detour = self.declare_parameter("allow_detour", True).value
+        self.allow_handoff = self.declare_parameter("allow_handoff", False).value
+        if self.allow_handoff:
+            self.priming_ns = round(seconds_parameter(self, "handoff_priming_sec", 2.2) * SECOND_NS)
+            self.settle_ns = round(seconds_parameter(self, "handoff_settle_sec", 2.0) * SECOND_NS)
+        else:
+            self.priming_ns = self.settle_ns = 0
         self.refresh = round(seconds_parameter(self, "refresh_period_sec", 0.4) * SECOND_NS)
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.map = self.odometry = self.health = self.goal = None
         self.last_revision = self.trajectory_id = self.last_plan_at = 0
         self.last_request = self.last_status = None
+        self.current_plan = self.pending_plan = self.permission = self.vehicle = None
         self.clock_reset = self.get_clock().create_jump_callback(
             JumpThreshold(min_forward=None, min_backward=Duration(nanoseconds=-1), on_clock_change=True),
             post_callback=self.reset_epoch,
@@ -88,10 +120,15 @@ class PathPlanner(Node):
         self.create_subscription(ExplorationTarget, "exploration/target", self.receive_goal, qos)
         self.create_subscription(Odometry, "localization/odometry", self.receive_odometry, qos_profile_sensor_data)
         self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
+        if self.allow_handoff:
+            self.successors = self.create_publisher(TrajectoryCandidate, "planning/successor", 1)
+            self.create_subscription(NavigationPermission, "safety/navigation_permission", self.receive_permission, 5)
+            self.create_subscription(VehicleState, "vehicle/state", self.receive_vehicle, 5)
         self.create_timer(seconds_parameter(self, "update_period_sec", 0.1), self.update, clock=self.steady)
 
     def reset_epoch(self, _):
         self.map = self.odometry = self.health = self.goal = None
+        self.permission = self.vehicle = None
         self.last_request = None
         self.clear(NavigationStatus.INACTIVE, "ROS clock reset")
 
@@ -117,6 +154,16 @@ class PathPlanner(Node):
     def receive_health(self, msg):
         if msg.input_name == "localization":
             self.health = msg, self.steady.now().nanoseconds
+
+    def receive_permission(self, msg):
+        stamp = stamp_ns(msg.header.stamp)
+        if self.permission is None or stamp > stamp_ns(self.permission[0].header.stamp) or (
+            stamp == stamp_ns(self.permission[0].header.stamp) and not msg.granted
+        ):
+            self.permission = msg, self.steady.now().nanoseconds
+
+    def receive_vehicle(self, msg):
+        self.vehicle = msg, self.steady.now().nanoseconds
 
     def receive_goal(self, msg):
         self.goal = (msg, self.steady.now().nanoseconds) if msg.target_id else None
@@ -186,11 +233,55 @@ class PathPlanner(Node):
         )]))
 
     def clear(self, state, detail, revision=0, target_id=0, expanded=0):
+        self.current_plan = self.pending_plan = None
         header = Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
         if self.last_status != (state, detail, revision, 0, target_id):
             self.paths.publish(Path(header=header))
             self.candidates.publish(TrajectoryCandidate(header=header, map_revision=revision))
         self.report(header, state, detail, revision, target_id=target_id, expanded=expanded)
+
+    def live_lease(self, candidate, now, steady_now):
+        if self.permission is None:
+            return False
+        lease, received = self.permission
+        return (lease.granted and lease.header.frame_id == self.frame and 0 < stamp_ns(lease.header.stamp) <= now
+                and lease.trajectory_id == candidate.trajectory_id and lease.map_revision == candidate.map_revision
+                and now < stamp_ns(lease.expires_at) <= stamp_ns(candidate.expires_at)
+                and 0 <= steady_now - received < 250_000_000)
+
+    def in_offboard(self, now, steady_now):
+        if self.vehicle is None:
+            return False
+        vehicle, received = self.vehicle
+        age = now - stamp_ns(vehicle.header.stamp)
+        return (vehicle.connected and vehicle.armed and not vehicle.failsafe and vehicle.mode == VehicleState.MODE_OFFBOARD
+                and 0 <= age < self.max_age and 0 <= steady_now - received < self.max_age)
+
+    def handoff_start(self, snapshot, target_id, position, goal, orientation, velocity, now, steady_now):
+        if self.pending_plan is not None and self.live_lease(self.pending_plan.candidate, now.nanoseconds, steady_now):
+            self.current_plan, self.pending_plan = self.pending_plan, None
+            self.paths.publish(self.current_plan.path)
+        plan = self.current_plan
+        candidate = plan.candidate
+        final = candidate.points[-1].pose
+        endpoint = xyz(final.position)
+        finish = stamp_ns(candidate.header.stamp) + stamp_ns(candidate.points[-1].time_from_start)
+        if (plan.target_id != target_id or candidate.map_revision != snapshot.revision or now.nanoseconds >= finish
+                or not endpoint_matches_goal(position, endpoint, goal)):
+            raise ValueError("current trajectory no longer fits the goal, map or execution window")
+
+        header = Header(frame_id=self.frame, stamp=now.to_msg())
+        self.report(header, NavigationStatus.CANDIDATE_READY, plan.detail, snapshot.revision,
+                    candidate.trajectory_id, target_id, plan.expanded)
+        if (self.pending_plan is not None or not plan.settled_at <= now.nanoseconds < finish - 300_000_000
+                or not self.in_offboard(now.nanoseconds, steady_now) or dist(endpoint, goal) <= 0.1
+                or not self.live_lease(candidate, now.nanoseconds, steady_now)):
+            return None
+        heading = rotation(final.orientation)
+        chord = min(dist(orientation, heading), dist(orientation, tuple(-value for value in heading)))
+        if dist(position, endpoint) <= 0.08 and hypot(*velocity) <= 0.12 and 4 * asin(min(1.0, chord / 2)) <= 0.1:
+            return endpoint, heading, (0.0, 0.0, 0.0)
+        return None
 
     def update(self):
         if self.goal is None:
@@ -199,15 +290,24 @@ class PathPlanner(Node):
         steady_now = self.steady.now().nanoseconds
         revision = self.map[0].revision if self.map is not None else 0
         target_id = self.goal[0].target_id
+        now = self.get_clock().now()
         try:
             snapshot, target_id, start, goal, initial, final, velocity, padding = self.inputs(
-                self.get_clock().now().nanoseconds, steady_now,
+                now.nanoseconds, steady_now,
             )
+            successor = self.allow_handoff and self.current_plan is not None
+            if successor:
+                seam = self.handoff_start(snapshot, target_id, start, goal, initial, velocity, now, steady_now)
+                if seam is None:
+                    return
+                start, initial, velocity = seam
+            elif self.allow_handoff and self.in_offboard(now.nanoseconds, steady_now):
+                raise ValueError("a new initial trajectory requires exiting Offboard")
         except ValueError as error:
             self.last_request = None
             self.clear(NavigationStatus.REJECTED, str(error), revision, target_id)
             return
-        request = revision, target_id, start, goal, initial, final, velocity, padding
+        request = revision, target_id, start, goal, initial, final, velocity, padding, successor
         if request == self.last_request and steady_now - self.last_plan_at < self.refresh:
             return
         self.last_request, self.last_plan_at = request, steady_now
@@ -229,12 +329,15 @@ class PathPlanner(Node):
                 raise ValueError(f"timed candidate rejected: {sweep.detail}")
             now = self.get_clock().now()
             self.require_fresh(now.nanoseconds, self.steady.now().nanoseconds)
-            self.publish_plan(now, snapshot, target_id, route, samples, initial, final, start)
+            self.publish_plan(now, snapshot, target_id, route, samples, initial, final, start, successor=successor)
         except ValueError as error:
             self.clear(NavigationStatus.REJECTED, str(error), revision, target_id, expanded)
 
-    def publish_plan(self, now, snapshot, target_id, route, samples, initial, final, start):
+    def publish_plan(self, now, snapshot, target_id, route, samples, initial, final, start, *, successor):
         header = Header(frame_id=self.frame, stamp=now.to_msg())
+        if self.allow_handoff:
+            samples, settled_offset = stationary_windows(samples, 0 if successor else self.priming_ns,
+                                                         self.settle_ns, self.limits.max_path_points)
         self.trajectory_id = max(time_ns(), self.trajectory_id + 1)
         expiry = now + Duration(nanoseconds=samples[-1].elapsed_ns + self.refresh)
         candidate = TrajectoryCandidate(
@@ -254,7 +357,16 @@ class PathPlanner(Node):
         waypoints = route.points if start == route.points[0] else (start, *route.points)
         path = [PoseStamped(header=header, pose=pose_message(p, initial)) for p in waypoints[:-1]]
         path.append(PoseStamped(header=header, pose=pose_message(waypoints[-1], final)))
-        self.paths.publish(Path(header=header, poses=path))
+        path_message = Path(header=header, poses=path)
+        if self.allow_handoff:
+            plan = PublishedPlan(candidate, path_message, target_id, route.detail, route.expanded,
+                                 now.nanoseconds + settled_offset)
+            if successor:
+                self.pending_plan = plan
+                self.successors.publish(candidate)
+                return
+            self.current_plan = plan
+        self.paths.publish(path_message)
         self.candidates.publish(candidate)
         self.report(header, NavigationStatus.CANDIDATE_READY, route.detail, snapshot.revision,
                     candidate.trajectory_id, target_id, route.expanded)

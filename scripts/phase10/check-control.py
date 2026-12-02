@@ -327,15 +327,18 @@ def with_priming(points):
 
 
 class FollowFixture(Fixture):
-    def __init__(self, node, gcs):
+    def __init__(self, node, gcs, scope=FOLLOW):
         super().__init__(node, gcs)
-        self.tracks = node.create_publisher(TrackedTarget, FOLLOW + "follow/track", 1)
-        self.follow_map = node.create_publisher(OccupancyGrid3D, FOLLOW + "mapping/occupancy", RETAINED)
+        self.tracks = node.create_publisher(TrackedTarget, scope + "follow/track", 1)
+        self.follow_map = self.map if scope == BASE else node.create_publisher(
+            OccupancyGrid3D, scope + "mapping/occupancy", RETAINED,
+        )
         self.target_origin = None
+        self.target_travel = 0.55
         self.motion_started = None
         self.goal_withdrawn_at = None
-        node.create_subscription(ExplorationTarget, FOLLOW + "follow/target", self.record_goal, RETAINED)
-        node.create_subscription(TrajectoryCandidate, FOLLOW + "planning/candidate",
+        node.create_subscription(ExplorationTarget, scope + "follow/target", self.record_goal, RETAINED)
+        node.create_subscription(TrajectoryCandidate, scope + "planning/candidate",
                                  lambda msg: self.data.update(follow_candidate=msg), RETAINED)
 
     def record_goal(self, goal):
@@ -353,7 +356,7 @@ class FollowFixture(Fixture):
             x, y, z = self.target_origin
             self.tracks.publish(TrackedTarget(
                 header=header, target_id=7, valid=True,
-                position=Point(x=x + 3.1 + min(0.55, max(0.0, elapsed) * 0.65), y=y, z=z),
+                position=Point(x=x + 3.1 + min(self.target_travel, max(0.0, elapsed) * 0.65), y=y, z=z),
             ))
 
     def follow(self):
@@ -459,6 +462,53 @@ class HandoffFixture(Fixture):
         print("PASS: map revision change withdrew authority and PX4 confirmed Hold", flush=True)
 
 
+class PlannerFollowFixture(FollowFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs, scope=BASE)
+        self.target_travel = 1.1
+        self.generated = {}
+        node.create_subscription(TrajectoryCandidate, BASE + "planning/successor",
+                                 lambda msg: self.generated.update({msg.trajectory_id: msg}), 1)
+
+    def fly_planner_follow(self):
+        initial = xyz(self.data["odometry"].pose.pose.position)
+        self.map.publish(self.corridor())
+        self.target_origin = initial
+        self.motion_started = stamp_ns(self.header().stamp)
+
+        def first_candidate():
+            message = self.data.get("follow_candidate")
+            return message if message and message.trajectory_id and message.map_revision == self.revision else None
+
+        first = self.wait(first_candidate, "planner did not generate the initial follow leg")
+        self.identity = first.trajectory_id
+        self.enter()
+        modes_since = len(self.mode_changes)
+
+        def activated_successor():
+            return next((self.generated[int(event["request_id"])] for event, _ in self.events
+                         if event["outcome"] == "handoff" and int(event["request_id"]) in self.generated), None)
+
+        next_candidate = self.wait(activated_successor, "planner did not generate an authorized successor", timeout=22)
+        first_end = first.points[-1].pose.position.x
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x > first_end + 0.1,
+                  "Gazebo did not report progress past the first planner leg", timeout=12)
+        assert self.mode(OFFBOARD) and not self.mode_changes[modes_since:]
+        initial_x = first.points[0].pose.position.x
+        moved = self.data["odometry"].pose.pose.position.x - initial_x
+        print(f"PASS: two planner-generated follow legs moved PX4 {moved:.2f} m without leaving Offboard", flush=True)
+
+        end = stamp_ns(next_candidate.header.stamp) + stamp_ns(next_candidate.points[-1].time_from_start)
+        assert end - stamp_ns(self.header().stamp) > SECOND_NS, "too little trajectory time remains to test map supersession"
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        superseded_at = monotonic_ns()
+        self.map.publish(self.corridor())
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "new map revision did not cause confirmed Hold")
+        self.report_timing(superseded_at)
+        self.target_origin = None
+        print("PASS: changing the map revoked the executing planner-generated follow leg", flush=True)
+
+
 def verify(fixture, offboard_pid, check):
     fixture.wait(lambda: all(name in fixture.data for name in ("clock", "px4", "odometry"))
                  and fixture.data["px4"].pre_flight_checks_pass, "SITL preflight checks did not pass", timeout=50)
@@ -492,6 +542,8 @@ def verify(fixture, offboard_pid, check):
         fixture.follow()
     elif check == "handoff":
         fixture.handoff()
+    elif check == "planner-follow":
+        fixture.fly_planner_follow()
     else:
         fixture.candidate(0.0)
         fixture.enter()
@@ -506,7 +558,7 @@ def verify(fixture, offboard_pid, check):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff"])
+    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -516,7 +568,9 @@ def main():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            fixture = {"follow": FollowFixture, "handoff": HandoffFixture}.get(args.check, Fixture)
+            fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture}.get(
+                args.check, Fixture,
+            )
             verify(fixture(node, gcs), args.offboard_pid, args.check)
     finally:
         node.destroy_node()

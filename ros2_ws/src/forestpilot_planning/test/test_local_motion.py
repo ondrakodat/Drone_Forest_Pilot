@@ -3,7 +3,9 @@ from math import dist, hypot, sqrt
 import pytest
 
 from forestpilot_interfaces.msg import TrajectoryPoint
-from forestpilot_planning.local_motion import MotionLimits, brake, local_trajectory, rotate, validate_motion
+from forestpilot_planning.local_motion import MotionLimits, brake, local_trajectory, rest_to_rest, rotate
+from forestpilot_planning.local_motion import stationary_windows, validate_motion
+from forestpilot_planning.node import endpoint_matches_goal
 from test_global_path import grid
 
 IDENTITY = (0.0, 0.0, 0.0, 1.0)
@@ -70,3 +72,28 @@ def test_motion_validator_rejects_bad_samples_and_impossible_intervals():
     finish.pose.orientation.z = 1.0
     finish.pose.orientation.w = 0.0
     assert "angular speed" in validate_motion((start, finish), MotionLimits())
+
+
+def test_handoff_windows_preserve_the_braking_motion_and_bound_sample_count():
+    limits = MotionLimits()
+    braking = brake((2.5, 2.5, 2.5), IDENTITY, (0.2, 0.0, 0.0), limits)
+    samples = braking + rest_to_rest(braking[-1], (3.0, 2.5, 2.5), IDENTITY, limits, slots=100)
+    priming, settle = 2_200_000_000, 2_000_000_000
+    timed, settled = stationary_windows(samples, priming, settle, len(samples) + 2)
+    assert timed[:len(braking)] == list(braking)
+    assert timed[len(braking)].position == braking[-1].position
+    assert timed[len(braking)].elapsed_ns == braking[-1].elapsed_ns + priming
+    assert settled == samples[-1].elapsed_ns + priming
+    assert timed[-1].elapsed_ns == settled + settle
+    assert timed[-1].position == timed[-2].position == samples[-1].position
+    with pytest.raises(ValueError, match="sample budget"):
+        stationary_windows(samples, priming, settle, len(samples) + 1)
+
+
+def test_handoff_endpoint_rejects_a_retreat_or_lateral_goal_change():
+    position, endpoint = (0.0, 0.0, 2.5), (0.3, 0.0, 2.5)
+    assert endpoint_matches_goal(position, endpoint, (0.5, 0.0, 2.5))
+    assert not endpoint_matches_goal(position, endpoint, (0.15, 0.0, 2.5))
+    assert not endpoint_matches_goal(position, endpoint, (-0.5, 0.0, 2.5))
+    assert not endpoint_matches_goal(position, endpoint, (0.0, 1.0, 2.5))
+    assert endpoint_matches_goal((0.27, 0.02, 2.5), endpoint, (0.0, 1.0, 2.5))
