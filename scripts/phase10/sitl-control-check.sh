@@ -28,15 +28,21 @@ handoff=false
 revalidate=false
 report_period=0.1
 fixture_age=20.0
-if [[ $check == handoff || $check == planner-follow || $check == planner-revalidate ]]; then
+battery_age=10.0
+clearance_remap=()
+if [[ $check == handoff || $check == pending-map || $check == planner-* ]]; then
     handoff=true
 fi
-if [[ $check == planner-follow || $check == planner-revalidate ]]; then
+if [[ $check == pending-map || $check == planner-* ]]; then
     fixture_age=30.0
 fi
-if [[ $check == planner-revalidate ]]; then
+if [[ $check == planner-revalidate || $check == pending-map ]]; then
     revalidate=true
     report_period=0.05
+fi
+if [[ $check == pending-map ]]; then
+    clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
+    battery_age=$fixture_age
 fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" \
@@ -44,12 +50,13 @@ fi
     -r health/localization:=/forestpilot/health/localization -r vehicle/state:=/forestpilot/vehicle/state \
     -r vehicle/battery:=/forestpilot/vehicle/battery -p enforce_navigation:=true \
     -p 'required_inputs:=[localization]' -p 'navigation_inputs:=[imu]' \
-    -p "max_candidate_age_sec:=$fixture_age" -p "max_map_age_sec:=$fixture_age" -p max_battery_age_sec:=10.0 \
+    -p "max_candidate_age_sec:=$fixture_age" -p "max_map_age_sec:=$fixture_age" -p "max_battery_age_sec:=$battery_age" \
     -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" -p "report_period_sec:=$report_period" \
     >"$logs/safety.log" 2>&1 &
 pids+=("$!")
-"$safety/clearance_server" "${shared[@]}" -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
+"$safety/clearance_server" "${shared[@]}" "${clearance_remap[@]}" \
+    -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" >"$logs/offboard.log" 2>&1 &
@@ -70,7 +77,7 @@ if [[ $check == follow ]]; then
     pids+=("$!")
 fi
 
-if [[ $check == planner-follow || $check == planner-revalidate ]]; then
+if [[ $check == planner-* ]]; then
     exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
     planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
     localization=(-r health/localization:=/forestpilot/health/localization)

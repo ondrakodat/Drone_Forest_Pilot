@@ -16,9 +16,11 @@ from nav_msgs.msg import Odometry
 from px4_msgs.msg import TrajectorySetpoint, VehicleCommand, VehicleCommandAck, VehicleStatus
 from px4_msgs.srv import VehicleCommand as CommandService
 import rclpy
+from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
+from rclpy.task import Future
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Header
@@ -27,6 +29,7 @@ from std_srvs.srv import Trigger
 from forestpilot_health.relay import SECOND_NS, stamp_ns
 from forestpilot_interfaces.msg import ExplorationTarget, NavigationPermission, NavigationStatus, OccupancyGrid3D
 from forestpilot_interfaces.msg import OccupancyVoxel, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC
 
@@ -160,8 +163,30 @@ class Fixture:
         ))
 
     def command(self, code, **fields):
-        result = self.call(self.px4, self.command_request(code, **fields)).reply
-        assert result.command == code and result.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, result
+        if not self.px4.wait_for_service(timeout_sec=8):
+            raise RuntimeError("PX4 command service is unavailable")
+        since = len(self.acknowledgements)
+        request = self.command_request(code, **fields)
+        future = self.px4.call_async(request)
+
+        def accepted():
+            if future.done():
+                reply = future.result().reply
+                assert reply.command == code and reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, reply
+                return True
+            for command, result, component in self.acknowledgements[since:]:
+                if (command == code and component == request.request.source_component
+                        and result != VehicleCommandAck.VEHICLE_CMD_RESULT_IN_PROGRESS):
+                    assert result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, (command, result)
+                    return True
+            return False
+
+        try:
+            self.wait(accepted, f"no PX4 acknowledgement for command {code}")
+        finally:
+            if not future.done():
+                self.px4.remove_pending_request(future)
+                future.cancel()
 
     def land(self, **fields):
         landing = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
@@ -515,6 +540,7 @@ class PlannerFollowFixture(FollowFixture):
                          if event["outcome"] == "handoff" and int(event["request_id"]) in self.generated), None)
 
         next_candidate = self.wait(activated_successor, "planner did not generate an authorized successor", timeout=22)
+        assert next_candidate.map_revision == self.revision
         if revalidate:
             self.revalidate_map(next_candidate)
         first_end = first.points[-1].pose.position.x
@@ -541,6 +567,84 @@ class PlannerFollowFixture(FollowFixture):
         self.report_timing(superseded_at)
         self.target_origin = None
         print("PASS: changing the map revoked the executing planner-generated follow leg", flush=True)
+
+
+class PendingMapFixture(HandoffFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.interrupt_id = None
+        self.interrupted = None
+        self.grants = set()
+        self.release = Future()
+        self.rebound_revision = None
+        self.late_proof_returned = False
+        group = ReentrantCallbackGroup()
+        self.clearance_impl = node.create_client(CheckClearance, BASE + "safety/check_clearance_impl", callback_group=group)
+        node.create_service(CheckClearance, BASE + "safety/check_clearance", self.forward_clearance, callback_group=group)
+        node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_permission, 5)
+
+    def record_permission(self, lease):
+        if lease.granted:
+            self.grants.add((lease.trajectory_id, lease.map_revision))
+
+    async def forward_clearance(self, request, response):
+        if not self.clearance_impl.service_is_ready():
+            response.result = CheckClearance.Response.MAP_UNAVAILABLE
+            response.detail = "independent clearance service is unavailable"
+            return response
+        candidate = request.candidate
+        if self.interrupted is None and candidate.trajectory_id == self.interrupt_id:
+            self.interrupted = candidate
+            proof = await self.clearance_impl.call_async(request)
+            if proof.result != CheckClearance.Response.CLEAR or proof.map_revision != candidate.map_revision:
+                raise RuntimeError("could not obtain a real CLEAR response to delay")
+            harmless = self.corridor((0, 0, 0))
+            self.rebound_revision = harmless.revision
+            self.map.publish(harmless)
+            await self.release
+            self.late_proof_returned = True
+            return proof
+        return await self.clearance_impl.call_async(request)
+
+    def tick(self):
+        super().tick()
+        scope = self.identity, self.rebound_revision
+        if self.rebound_revision is not None and scope in self.grants and not self.release.done():
+            self.release.set_result(None)
+
+    def interrupt_handoff(self):
+        initial = self.candidate(0.0, settle_ns=4 * SECOND_NS)
+        self.enter()
+        modes_since = len(self.mode_changes)
+        self.interrupt_id = self.identity + 1
+        self.successors.publish(self.successor(self.interrupt_id, 0.0, 0.32))
+        self.wait(lambda: self.late_proof_returned and any(
+            event["outcome"] == "map_revalidated" and event["request_id"] == str(self.rebound_revision)
+            for event, _ in self.events
+        ), "the obsolete proof was not released after the incumbent map update", timeout=6)
+        assert self.interrupted is not None
+        assert self.rebound_revision > self.interrupted.map_revision
+        self.plan.map_revision = self.rebound_revision
+        replacement = self.successor(self.interrupt_id + 1, 0.0, 0.32)
+        self.successors.publish(replacement)
+        self.wait(lambda: (replacement.trajectory_id, replacement.map_revision) in self.grants,
+                  "the replacement did not receive clearance on the new revision", timeout=4)
+        self.plan = replacement
+        self.wait(lambda: any(event["outcome"] == "handoff" and event["request_id"] == str(replacement.trajectory_id)
+                              for event, _ in self.events), "the replacement did not activate", timeout=4)
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.14,
+                  "Gazebo did not report movement on the replacement", timeout=12)
+        assert self.mode(OFFBOARD) and not self.mode_changes[modes_since:]
+        assert all(identity != self.interrupted.trajectory_id for identity, _ in self.grants)
+        assert not any(event["outcome"] == "handoff" and event["request_id"] == str(self.interrupted.trajectory_id)
+                       for event, _ in self.events)
+        print("PASS: a delayed CLEAR on the superseded revision never authorized the old successor", flush=True)
+        print("PASS: a replacement on the renewed map revision moved PX4 without leaving Offboard", flush=True)
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        withdrawn_at = monotonic_ns()
+        self.withdraw()
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "withdrawal after replacement did not cause Hold")
+        self.report_timing(withdrawn_at)
 
 
 def verify(fixture, offboard_pid, check):
@@ -576,8 +680,10 @@ def verify(fixture, offboard_pid, check):
         fixture.follow()
     elif check == "handoff":
         fixture.handoff()
-    elif check in ("planner-follow", "planner-revalidate"):
-        fixture.fly_planner_follow(revalidate=check == "planner-revalidate")
+    elif check == "pending-map":
+        fixture.interrupt_handoff()
+    elif check.startswith("planner-"):
+        fixture.fly_planner_follow(revalidate=check != "planner-follow")
     else:
         fixture.candidate(0.0)
         fixture.enter()
@@ -592,7 +698,8 @@ def verify(fixture, offboard_pid, check):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow", "planner-revalidate"])
+    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
+                                          "planner-revalidate", "pending-map"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -603,7 +710,9 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
             fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
-                       "planner-revalidate": PlannerFollowFixture}.get(args.check, Fixture)
+                       "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture}.get(
+                args.check, Fixture,
+            )
             verify(fixture(node, gcs), args.offboard_pid, args.check)
     finally:
         node.destroy_node()
