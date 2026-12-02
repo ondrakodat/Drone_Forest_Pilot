@@ -145,6 +145,7 @@ public:
     command_age_ = duration("command_timeout_sec", 4.0);
     prime_timeout_ = duration("prime_timeout_sec", 8.0);
     allow_handoff_ = declare_parameter<bool>("allow_handoff", false);
+    allow_map_revalidation_ = declare_parameter<bool>("allow_map_revalidation", false);
 
     diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "vehicle/offboard/diagnostics", 10);
@@ -242,12 +243,14 @@ private:
     if (!id) {
       trajectory_.count = 0;
       candidate_.reset();
+      map_permission_ = {};
       clear_successor();
       if (owns_mode_) {
         abort("matching navigation permission was lost or expired", now().nanoseconds());
       }
     } else if (id > latest_candidate_) {
       latest_candidate_ = id;
+      map_permission_ = {};
       clear_successor();
       candidate_ = trajectory_.load(*message, frame_) ? std::move(message) : nullptr;
     } else if (candidate_ && id == candidate_->trajectory_id && *candidate_ != *message) {
@@ -279,6 +282,16 @@ private:
   void receive_permission(Permission::ConstSharedPtr message)
   {
     const auto stamp = stamp_ns(message->header.stamp);
+    if (allow_map_revalidation_ && message->granted && candidate_ &&
+      message->trajectory_id == trajectory_.id && message->map_revision != trajectory_.revision)
+    {
+      if (owns_mode_ && session_ && message->map_revision > trajectory_.revision && stamp > permission_.stamp &&
+        (!map_permission_.message || stamp > map_permission_.stamp))
+      {
+        map_permission_.store(std::move(message), stamp);
+      }
+      return;
+    }
     if (allow_handoff_ && owns_mode_ && message->granted && candidate_ &&
       message->trajectory_id > candidate_->trajectory_id)
     {
@@ -311,6 +324,23 @@ private:
     successor_.reset();
     successor_trajectory_.count = 0;
     successor_permission_ = {};
+  }
+
+  void try_map_rebind(int64_t tick, int64_t steady)
+  {
+    if (!map_permission_.message || steady - map_permission_.received >= lease_age_ ||
+      map_permission_.stamp <= permission_.stamp || !authorized(tick, steady) ||
+      !trajectory_.rebind(*map_permission_.message, frame_, tick, lease_age_))
+    {
+      return;
+    }
+    if (successor_ && successor_trajectory_.revision != trajectory_.revision) {
+      clear_successor();
+    }
+    permission_ = std::move(map_permission_);
+    map_permission_ = {};
+    report("map_revalidated", "accepted a renewed lease for the same trajectory", tick,
+      trajectory_.revision, kOffboard);
   }
 
   void try_handoff(int64_t tick, int64_t steady)
@@ -457,6 +487,7 @@ private:
   void abort(const char * detail, int64_t tick)
   {
     clear_successor();
+    map_permission_ = {};
     if (session_) {
       report("inhibited", detail, tick, session_->identity, kOffboard, true);
       session_.reset();
@@ -584,6 +615,9 @@ private:
     {
       return "operator or PX4 selected a different flight mode";
     }
+    if (allow_map_revalidation_ && owns_mode_ && status.nav_state == kOffboard && !pending_) {
+      try_map_rebind(tick, steady);
+    }
     const bool allowed = authorized(tick, steady);
     if (owns_mode_ && !allowed) {
       return "matching navigation permission was lost or expired";
@@ -675,6 +709,7 @@ private:
   Latest<Land> land_;
   Latest<Odometry> odometry_;
   Latest<Permission> permission_;
+  Latest<Permission> map_permission_;
   Latest<Response> response_;
   Candidate::ConstSharedPtr candidate_;
   Trajectory trajectory_;
@@ -687,6 +722,7 @@ private:
   int64_t last_ros_{}, clock_advanced_{};
   bool owns_mode_{false};
   bool allow_handoff_{false};
+  bool allow_map_revalidation_{false};
   std::atomic<bool> epoch_changed_{false};
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
   rclcpp::Publisher<Heartbeat>::SharedPtr heartbeat_;

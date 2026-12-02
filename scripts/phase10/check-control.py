@@ -3,7 +3,7 @@
 import argparse
 from copy import deepcopy
 from itertools import product
-from math import ceil, dist, hypot
+from math import ceil, dist, floor, hypot
 import os
 import signal
 import socket
@@ -237,12 +237,12 @@ class Fixture:
         self.play(points, header)
         return location
 
-    def corridor(self):
+    def corridor(self, occupied=None):
         self.revision += 1
         header = self.header()
         occupancy = OccupancyGrid3D(header=header, revision=self.revision, resolution=0.5, size=(12, 12, 10),
                                     origin=Point(x=-2.5, y=-2.5, z=0.5))
-        occupancy.voxels = [OccupancyVoxel(index=cell, state=OccupancyVoxel.FREE)
+        occupancy.voxels = [OccupancyVoxel(index=cell, state=OccupancyVoxel.OCCUPIED if cell == occupied else OccupancyVoxel.FREE)
                             for cell in product(range(12), range(12), range(10))]
         return occupancy
 
@@ -469,8 +469,33 @@ class PlannerFollowFixture(FollowFixture):
         self.generated = {}
         node.create_subscription(TrajectoryCandidate, BASE + "planning/successor",
                                  lambda msg: self.generated.update({msg.trajectory_id: msg}), 1)
+        node.create_subscription(NavigationStatus, BASE + "planning/status",
+                                 lambda msg: self.data.update(planner_status=msg), RETAINED)
 
-    def fly_planner_follow(self):
+    def revalidate_map(self, active):
+        identity = active.trajectory_id
+        self.wait(lambda: self.data.get("planner_status") and self.data["planner_status"].trajectory_id == identity,
+                  "planner did not report the active successor")
+        for cell in ((0, 0, 0), (11, 11, 0)):
+            revised = self.corridor(cell)
+            previous = len(self.events)
+            started = monotonic_ns()
+            self.map.publish(revised)
+
+            def revalidated():
+                lease = self.data.get("permission")
+                status = self.data.get("planner_status")
+                return (lease and lease.granted and lease.trajectory_id == identity and lease.map_revision == revised.revision
+                        and status and status.trajectory_id == identity and status.map_revision == revised.revision
+                        and any(event["outcome"] == "map_revalidated" and event["request_id"] == str(revised.revision)
+                                for event, _ in self.events[previous:]))
+
+            self.wait(revalidated, "clear map revision did not renew the exact executing trajectory", timeout=4)
+            print(f"MAP_TIMING: revision={revised.revision} publish_to_revalidation_ms={(monotonic_ns() - started) / 1e6:.2f}",
+                  flush=True)
+        print("PASS: two occupancy changes outside the flight envelope kept the same executing trajectory", flush=True)
+
+    def fly_planner_follow(self, *, revalidate=False):
         initial = xyz(self.data["odometry"].pose.pose.position)
         self.map.publish(self.corridor())
         self.target_origin = initial
@@ -490,6 +515,8 @@ class PlannerFollowFixture(FollowFixture):
                          if event["outcome"] == "handoff" and int(event["request_id"]) in self.generated), None)
 
         next_candidate = self.wait(activated_successor, "planner did not generate an authorized successor", timeout=22)
+        if revalidate:
+            self.revalidate_map(next_candidate)
         first_end = first.points[-1].pose.position.x
         self.wait(lambda: self.data["odometry"].pose.pose.position.x > first_end + 0.1,
                   "Gazebo did not report progress past the first planner leg", timeout=12)
@@ -501,9 +528,16 @@ class PlannerFollowFixture(FollowFixture):
         end = stamp_ns(next_candidate.header.stamp) + stamp_ns(next_candidate.points[-1].time_from_start)
         assert end - stamp_ns(self.header().stamp) > SECOND_NS, "too little trajectory time remains to test map supersession"
         since_event, since_ack = len(self.events), len(self.acknowledgements)
+        blocked = None
+        if revalidate:
+            endpoint = xyz(next_candidate.points[-1].pose.position)
+            blocked = tuple(floor((position - origin) / 0.5) for position, origin in zip(endpoint, (-2.5, -2.5, 0.5)))
         superseded_at = monotonic_ns()
-        self.map.publish(self.corridor())
+        self.map.publish(self.corridor(blocked))
         self.wait(lambda: self.confirmed_hold(since_event, since_ack), "new map revision did not cause confirmed Hold")
+        if revalidate:
+            assert not any(event["outcome"] == "map_revalidated" and event["request_id"] == str(self.revision)
+                           for event, _ in self.events[since_event:])
         self.report_timing(superseded_at)
         self.target_origin = None
         print("PASS: changing the map revoked the executing planner-generated follow leg", flush=True)
@@ -542,8 +576,8 @@ def verify(fixture, offboard_pid, check):
         fixture.follow()
     elif check == "handoff":
         fixture.handoff()
-    elif check == "planner-follow":
-        fixture.fly_planner_follow()
+    elif check in ("planner-follow", "planner-revalidate"):
+        fixture.fly_planner_follow(revalidate=check == "planner-revalidate")
     else:
         fixture.candidate(0.0)
         fixture.enter()
@@ -558,7 +592,7 @@ def verify(fixture, offboard_pid, check):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow"])
+    parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow", "planner-revalidate"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -568,9 +602,8 @@ def main():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture}.get(
-                args.check, Fixture,
-            )
+            fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
+                       "planner-revalidate": PlannerFollowFixture}.get(args.check, Fixture)
             verify(fixture(node, gcs), args.offboard_pid, args.check)
     finally:
         node.destroy_node()

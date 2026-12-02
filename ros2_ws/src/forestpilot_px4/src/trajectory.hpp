@@ -75,10 +75,18 @@ struct Trajectory
   bool allows(
     const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
     int64_t now, int64_t receipt_age, int64_t max_age) const;
+  bool rebind(
+    const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+    int64_t now, int64_t max_age);
   bool sample(
     int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
     Vector * velocity = nullptr) const;
   bool continuous_with(const Trajectory & next, int64_t now, const Alignment & alignment) const;
+
+private:
+  bool lease_is_live(
+    const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+    int64_t now, int64_t receipt_age, int64_t max_age) const;
 };
 
 }  // namespace forestpilot_px4

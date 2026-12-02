@@ -109,6 +109,32 @@ TEST(Trajectory, RejectsInvalidOrUnboundedCandidateBeforeSampling)
   EXPECT_FALSE(trajectory.includes(1'100'000'000));
 }
 
+TEST(Trajectory, RebindsOnlyAnExactLiveLeaseOnANewerMap)
+{
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(candidate(), "odom"));
+  Permission lease;
+  lease.set__trajectory_id(10).set__map_revision(18).set__granted(true);
+  lease.header.frame_id = "odom";
+  lease.header.stamp.sec = 1;
+  lease.expires_at.set__sec(1).set__nanosec(200'000'000);
+  constexpr auto now = 1'100'000'000LL;
+  constexpr auto age = 250'000'000LL;
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, age));
+  EXPECT_FALSE(trajectory.rebind(lease, "other", now, age));
+  EXPECT_FALSE(trajectory.rebind(lease, "odom", 1'200'000'000, age));
+  ++lease.trajectory_id;
+  EXPECT_FALSE(trajectory.rebind(lease, "odom", now, age));
+  --lease.trajectory_id;
+  ASSERT_TRUE(trajectory.rebind(lease, "odom", now, age));
+  EXPECT_TRUE(trajectory.allows(lease, "odom", now, 0, age));
+  EXPECT_EQ(trajectory.id, 10u);
+  EXPECT_EQ(trajectory.start, kNsPerSecond);
+  lease.map_revision = 17;
+  EXPECT_FALSE(trajectory.rebind(lease, "odom", now, age));
+  EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, age));
+}
+
 TEST(Trajectory, RequiresOverlappingContinuousSetpointsOnTheSameMapForHandoff)
 {
   Trajectory active, next;

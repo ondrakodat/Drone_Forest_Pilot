@@ -1,5 +1,6 @@
 """Verify navigation prerequisites, issue leases and request safe vehicle modes."""
 
+from copy import deepcopy
 from dataclasses import dataclass, fields
 from math import atan2, dist, hypot, isfinite, remainder, sqrt, tau
 from time import time_ns
@@ -115,6 +116,7 @@ class NavigationGuard:
             raise ValueError("battery thresholds require 0 < critical < low <= 1")
         self.require_battery = node.declare_parameter("require_battery", False).value
         self.allow_handoff = node.declare_parameter("allow_handoff", False).value
+        self.allow_map_revalidation = node.declare_parameter("allow_map_revalidation", False).value
         self.battery_seen = False
         self.last_armed = False
         self.latest_revision = self.latest_candidate = 0
@@ -124,6 +126,8 @@ class NavigationGuard:
         self.samples = {}
         self.clearance_window = ClearanceWindow()
         self.successor_window = ClearanceWindow()
+        self.map_window = ClearanceWindow()
+        self.bound_candidate = self.map_candidate = self.last_grant = None
         self.successor = self.handoff_planner = self.active_planner = None
         self.request = None
         self.request_counter = 0
@@ -179,6 +183,8 @@ class NavigationGuard:
             self.map_error = str(error)
         else:
             self.map = self.received(snapshot)
+        if self.allow_map_revalidation and self.last_grant is not None:
+            self.node.check()
 
     def receive_candidate(self, msg):
         identity = msg.trajectory_id
@@ -188,6 +194,7 @@ class NavigationGuard:
                 self.trajectory_error = "content changed under the same trajectory identity"
                 self.clearance_window.reset(self.clearance)
                 self.clear_successor()
+                self.reset_map_authority()
             return
         if identity and identity <= self.latest_candidate:
             return
@@ -200,6 +207,11 @@ class NavigationGuard:
         self.clearance_window.reset(self.clearance)
         self.handoff_planner = None
         self.clear_successor()
+        self.reset_map_authority()
+
+    def reset_map_authority(self):
+        self.map_window.reset(self.clearance)
+        self.bound_candidate = self.map_candidate = self.last_grant = None
 
     def clear_successor(self):
         self.successor = None
@@ -211,7 +223,7 @@ class NavigationGuard:
         elif self.candidate is not None and msg.trajectory_id > self.latest_candidate:
             self.latest_candidate = msg.trajectory_id
             self.clear_successor()
-            if msg.map_revision == self.candidate.value.map_revision:
+            if msg.map_revision == (self.bound_candidate or self.candidate.value).map_revision:
                 self.successor = self.received(msg)
         elif self.successor is not None and self.successor.value.trajectory_id == msg.trajectory_id:
             if self.successor.value != msg:
@@ -225,6 +237,7 @@ class NavigationGuard:
         self.clearance_window.reset(self.clearance)
         self.clear_successor()
         self.handoff_planner = self.active_planner = None
+        self.reset_map_authority()
         self.request = None
 
     @staticmethod
@@ -368,10 +381,42 @@ class NavigationGuard:
 
         self.clearance_window.reset(self.clearance)
         self.candidate, self.successor = staged, None
+        self.reset_map_authority()
         self.clearance_window, self.successor_window = self.successor_window, ClearanceWindow()
         self.active_planner = self.received(planner)
         self.handoff_planner = candidate.trajectory_id, self.active_planner
         return next_candidate, proof
+
+    def current_grant(self, candidate, now, steady_now):
+        if self.last_grant is None:
+            return False
+        lease = self.last_grant.value
+        issued, expires = stamp_ns(lease.header.stamp), stamp_ns(lease.expires_at)
+        return (lease.trajectory_id == candidate.trajectory_id and lease.map_revision == candidate.map_revision
+                and issued <= now < expires and 0 <= steady_now - self.last_grant.steady < expires - issued)
+
+    def revalidate_map(self, candidate, snapshot, planner, odometry, now, steady_now):
+        if not self.current_grant(candidate, now, steady_now):
+            return candidate, None, "map revalidation exceeded the previous lease"
+        if self.map_candidate is None or self.map_candidate.map_revision != snapshot.revision:
+            self.clear_successor()
+            self.map_window.reset(self.clearance)
+            self.map_candidate = deepcopy(candidate)
+            self.map_candidate.map_revision = snapshot.revision
+        revised = self.map_candidate
+        planner = deepcopy(planner)
+        planner.map_revision = snapshot.revision
+        reason = self.verify_trajectory(revised, snapshot, planner, odometry, now)
+        if reason:
+            return candidate, None, reason
+        proof, detail = self.independent_proof(revised, now, steady_now, self.map_window)
+        if proof is None:
+            return candidate, None, "" if detail == "waiting for independent clearance" else detail
+
+        self.clearance_window.reset(self.clearance)
+        self.clearance_window, self.map_window = self.map_window, ClearanceWindow()
+        self.bound_candidate, self.map_candidate = revised, None
+        return revised, proof, ""
 
     def check(self, now, steady_now, input_faults):
         faults = dict(input_faults)
@@ -419,12 +464,23 @@ class NavigationGuard:
         ) or stamp_ns(self.candidate.value.expires_at) <= now:
             faults["trajectory"] = "candidate is stale, future-dated or expired"
         else:
-            candidate = self.candidate.value
+            candidate = self.bound_candidate or self.candidate.value
             if "map" not in faults and "planner" not in faults and odometry is not None:
-                reason = self.verify_trajectory(candidate, self.map.value, planner, odometry, now)
+                snapshot = self.map.value
+                if (self.allow_map_revalidation and not faults and not emergency and active
+                        and self.machine.state == SafetyStatus.NORMAL
+                        and candidate.map_revision < snapshot.revision and planner.trajectory_id == candidate.trajectory_id
+                        and self.candidate.value.map_revision <= planner.map_revision <= candidate.map_revision):
+                    candidate, proof, reason = self.revalidate_map(candidate, snapshot, planner, odometry, now, steady_now)
+                else:
+                    if (self.bound_candidate is not None and planner.trajectory_id == candidate.trajectory_id
+                            and self.candidate.value.map_revision <= planner.map_revision < candidate.map_revision):
+                        planner = deepcopy(planner)
+                        planner.map_revision = candidate.map_revision
+                    reason = self.verify_trajectory(candidate, snapshot, planner, odometry, now)
                 if reason:
                     faults["trajectory"] = reason
-        if not faults:
+        if not faults and self.map_candidate is None:
             proof, detail = self.independent_proof(candidate, now, steady_now, self.clearance_window)
             if detail:
                 faults["clearance"] = detail
@@ -432,9 +488,10 @@ class NavigationGuard:
                 handoff = self.try_successor(candidate, self.map.value, odometry, now, steady_now)
                 if handoff is not None:
                     candidate, proof = handoff
-        else:
+        elif faults:
             self.clearance_window.reset(self.clearance)
             self.clear_successor()
+            self.reset_map_authority()
 
         state = self.machine.step(steady_now, faulty=bool(faults), emergency=emergency, active=active, stopped=stopped)
         if state == SafetyStatus.EMERGENCY:
@@ -460,6 +517,8 @@ class NavigationGuard:
 
     def publish(self, safety, candidate, proof, vehicle, active, steady_now, inputs_deadline):
         now = stamp_ns(safety.header.stamp)
+        if self.map_candidate is not None and safety.state == SafetyStatus.NORMAL:
+            return
         identity = candidate.trajectory_id if candidate is not None else 0
         revision = candidate.map_revision if candidate is not None else 0
         if safety.state == SafetyStatus.NORMAL:
@@ -474,10 +533,13 @@ class NavigationGuard:
             if expires <= now:
                 denial = "candidate or clearance has reached its deadline"
                 expires = 0
-        self.permission.publish(NavigationPermission(
+        permission = NavigationPermission(
             header=safety.header, trajectory_id=identity, map_revision=revision, granted=not denial,
             expires_at=Time(nanoseconds=expires).to_msg(), detail=denial,
-        ))
+        )
+        if self.allow_map_revalidation:
+            self.last_grant = Received(permission, steady_now) if permission.granted else None
+        self.permission.publish(permission)
         self.publish_response(safety, vehicle, active, steady_now)
 
     def publish_response(self, safety, vehicle, active, steady_now):

@@ -142,10 +142,28 @@ bool Trajectory::allows(
   const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
   int64_t now, int64_t receipt_age, int64_t max_age) const
 {
+  return lease.map_revision == revision && lease_is_live(lease, frame, now, receipt_age, max_age);
+}
+
+bool Trajectory::rebind(
+  const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+  int64_t now, int64_t max_age)
+{
+  if (lease.map_revision <= revision || !lease_is_live(lease, frame, now, 0, max_age)) {
+    return false;
+  }
+  revision = lease.map_revision;
+  return true;
+}
+
+bool Trajectory::lease_is_live(
+  const forestpilot_interfaces::msg::NavigationPermission & lease, std::string_view frame,
+  int64_t now, int64_t receipt_age, int64_t max_age) const
+{
   const auto issued = stamp_ns(lease.header.stamp);
   const auto deadline = stamp_ns(lease.expires_at);
   return includes(now) && lease.granted && lease.trajectory_id == id &&
-         lease.map_revision == revision && lease.header.frame_id == frame &&
+         lease.header.frame_id == frame &&
          0 < issued && issued <= now && now < deadline && deadline - issued <= max_age &&
          0 <= receipt_age && receipt_age < max_age && deadline <= expiry;
 }

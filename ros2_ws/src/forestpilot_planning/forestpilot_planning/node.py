@@ -1,6 +1,7 @@
 """Publish global routes and timed candidates from fresh goals, map and odometry."""
 
-from dataclasses import dataclass, fields
+from copy import deepcopy
+from dataclasses import dataclass, fields, replace
 from math import asin, dist, hypot, isfinite, sqrt
 from time import time_ns
 
@@ -96,6 +97,7 @@ class PathPlanner(Node):
         self.goal_max_age = round(seconds_parameter(self, "goal_max_age_sec", self.max_age / SECOND_NS) * SECOND_NS)
         self.allow_detour = self.declare_parameter("allow_detour", True).value
         self.allow_handoff = self.declare_parameter("allow_handoff", False).value
+        self.allow_map_revalidation = self.declare_parameter("allow_map_revalidation", False).value
         if self.allow_handoff:
             self.priming_ns = round(seconds_parameter(self, "handoff_priming_sec", 2.2) * SECOND_NS)
             self.settle_ns = round(seconds_parameter(self, "handoff_settle_sec", 2.0) * SECOND_NS)
@@ -194,7 +196,9 @@ class PathPlanner(Node):
     def inputs(self, ros_now, steady_now):
         self.require_fresh(ros_now, steady_now)
         snapshot, odometry, target = self.map[0], self.odometry[0], self.goal[0]
-        if target.map_revision != snapshot.revision:
+        waiting_for_goal = (self.allow_map_revalidation and self.current_plan is not None
+                            and self.current_plan.target_id == target.target_id and target.map_revision < snapshot.revision)
+        if target.map_revision != snapshot.revision and not waiting_for_goal:
             raise ValueError("waiting for a navigation goal for the latest map revision")
         if target.goal.header.frame_id != self.frame or odometry.header.frame_id != self.frame or odometry.child_frame_id != self.base:
             raise ValueError("goal or odometry uses the wrong frame")
@@ -258,22 +262,39 @@ class PathPlanner(Node):
                 and 0 <= age < self.max_age and 0 <= steady_now - received < self.max_age)
 
     def handoff_start(self, snapshot, target_id, position, goal, orientation, velocity, now, steady_now):
-        if self.pending_plan is not None and self.live_lease(self.pending_plan.candidate, now.nanoseconds, steady_now):
-            self.current_plan, self.pending_plan = self.pending_plan, None
-            self.paths.publish(self.current_plan.path)
+        if self.pending_plan is not None:
+            pending = self.pending_plan.candidate
+            if self.allow_map_revalidation and pending.map_revision != snapshot.revision:
+                self.pending_plan = None
+                self.successors.publish(TrajectoryCandidate())
+            elif self.live_lease(pending, now.nanoseconds, steady_now):
+                self.current_plan, self.pending_plan = self.pending_plan, None
+                self.paths.publish(self.current_plan.path)
         plan = self.current_plan
         candidate = plan.candidate
         final = candidate.points[-1].pose
         endpoint = xyz(final.position)
         finish = stamp_ns(candidate.header.stamp) + stamp_ns(candidate.points[-1].time_from_start)
-        if (plan.target_id != target_id or candidate.map_revision != snapshot.revision or now.nanoseconds >= finish
+        if (plan.target_id != target_id or now.nanoseconds >= finish
                 or not endpoint_matches_goal(position, endpoint, goal)):
             raise ValueError("current trajectory no longer fits the goal, map or execution window")
 
         header = Header(frame_id=self.frame, stamp=now.to_msg())
-        self.report(header, NavigationStatus.CANDIDATE_READY, plan.detail, snapshot.revision,
+        if candidate.map_revision != snapshot.revision:
+            if not self.allow_map_revalidation or not self.in_offboard(now.nanoseconds, steady_now):
+                raise ValueError("current trajectory no longer fits the map revision")
+            rebound = deepcopy(candidate)
+            rebound.map_revision = snapshot.revision
+            if self.live_lease(rebound, now.nanoseconds, steady_now):
+                candidate = rebound
+                self.current_plan = plan = replace(plan, candidate=candidate)
+            elif not self.live_lease(candidate, now.nanoseconds, steady_now):
+                raise ValueError("current trajectory has no live lease during map revalidation")
+
+        self.report(header, NavigationStatus.CANDIDATE_READY, plan.detail, candidate.map_revision,
                     candidate.trajectory_id, target_id, plan.expanded)
         if (self.pending_plan is not None or not plan.settled_at <= now.nanoseconds < finish - 300_000_000
+                or candidate.map_revision != snapshot.revision or self.goal[0].map_revision != snapshot.revision
                 or not self.in_offboard(now.nanoseconds, steady_now) or dist(endpoint, goal) <= 0.1
                 or not self.live_lease(candidate, now.nanoseconds, steady_now)):
             return None
