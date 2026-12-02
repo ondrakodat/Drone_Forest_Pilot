@@ -303,3 +303,33 @@ PX4 ROS message definitions and the existing Micro XRCE-DDS agent.
 | Scope | The routed movement used a controlled occupancy fixture with live odometry and telemetry. A moving mission with a changing live map and flight on physical hardware require separate verification. |
 
 [Reproduce the SITL command checks](../simulation/README.md#verify-the-px4-sitl-command-path)
+
+## Offboard adapter timing
+
+On 2026-12-02, the same open-forest motion fixture ran once with each
+adapter on Docker Desktop. Gazebo, the camera and LiDAR bridges, mapping
+and the safety supervisor ran alongside the command adapter. The fixture
+measured setpoint arrivals and the withdrawal event on its monotonic
+clock. The configured adapter timer was 50 ms for both runs.
+
+| Adapter | Setpoints before withdrawal | Interarrival p99 | Maximum gap | Withdrawal to inhibit diagnostic | Setpoints observed after withdrawal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 116 | 151.05 ms | 203.03 ms | 31.75 ms | 0 |
+| C++ | 124 | 156.14 ms | 157.18 ms | 1.19 ms | 0 |
+
+Both variants confirmed Hold after withdrawal and kept the topic quiet
+after confirmation. The C++ adapter also handles explicit withdrawal in a
+subscription callback, so the diagnostic timing reflects that change as
+well as the language migration. Interarrival times include scheduling
+and DDS delivery to the observer. The 50 ms update period still produces
+longer observed gaps under this workload. Measure the same deadlines on
+the target Linux companion under its flight workload before assigning a
+real-time guarantee.
+
+The C++ workspace built all 11 packages and `colcon test-result` reported
+50 passing results. The separate stream-loss run verified that PX4
+entered Return when the C++ adapter stopped. An earlier attempt timed out
+waiting for a PX4 service acknowledgement. The adapter withheld setpoints
+and PX4 confirmed Hold.
+
+[Reproduce the timing measurement](../simulation/README.md#verify-the-px4-sitl-command-path)

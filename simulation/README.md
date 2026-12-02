@@ -273,6 +273,11 @@ after revocation. Repeat the commands with a fresh Compose instance and
 pass `link-loss` to `sitl-control-check.sh` to verify PX4's response to
 a stopped external control stream.
 
+The motion check prints a `TIMING` row with the observed setpoint count,
+p99 and maximum interarrival gap, elapsed time from candidate withdrawal
+to the adapter's diagnostic, and count of messages observed after the
+withdrawal. It also checks for quiet output after Hold confirmation.
+
 To start the normal command adapter with the forest stack, set
 `FORESTPILOT_SITL_OFFBOARD=1` before Compose startup. The
 `/forestpilot/vehicle/start_offboard` service still requires an armed X500

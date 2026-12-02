@@ -36,6 +36,11 @@ occupancy revision.
   Report the acknowledgement and observed mode separately. If contact is
   lost, PX4 handles the absence of the Offboard heartbeat using its own
   failsafe configuration.
+- Run the 50 ms Offboard loop and its local watchdog in C++ with
+  `rclcpp`. Validate and cache up to 512 samples when a candidate arrives.
+  Sample that fixed buffer from the timer. Verify explicit withdrawals in
+  the receiving callbacks and expire permissions using both clocks. The
+  Python safety supervisor remains the independent source of permission.
 
 ## Consequences
 
@@ -45,6 +50,12 @@ exercise the safety-to-PX4 path with real simulated odometry and telemetry.
 Forest exploration remains subject to each new map revision and fresh
 clearance. Hardware commands and moving-vehicle replanning in changing
 forests require separate verification.
+
+The SITL timing results measure the DDS output observed by the test
+process under the ordinary headless forest workload. Hard deadlines
+require end-to-end testing on the target companion computer under its
+actual workload and scheduling configuration.
+[Timing results](../development-environment.md#offboard-adapter-timing)
 
 - [PX4 Offboard mode and heartbeat](https://docs.px4.io/v1.18/en/flight_modes/offboard)
 - [PX4 ROS 2 clocks and command service](https://docs.px4.io/v1.18/en/ros2/user_guide)

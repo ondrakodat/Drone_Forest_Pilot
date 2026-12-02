@@ -52,6 +52,8 @@ flowchart TD
 Use the `forestpilot_*` package prefix and relative topic names so bringup can
 namespace an instance. Put shared message generation in an `ament_cmake`
 package. Python nodes can use `ament_python` and native nodes `ament_cmake`.
+The PX4 package uses `ament_cmake_python` alongside C++ to install its
+Python telemetry node with the C++ Offboard adapter.
 Keep node configuration in profile-scoped ROS parameter files, validate
 required parameters at startup, and log changes in health and mission state
 with the node's logger. Throttle repeated warnings from persistent faults.

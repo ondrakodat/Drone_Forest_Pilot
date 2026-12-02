@@ -46,7 +46,7 @@ suite. [Development environment](docs/development-environment.md)
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |
 | Navigation safety | Validates motion candidates independently, issues short-lived permission, revokes it on faults and publishes semantic Hold or Land requests when applicable. |
-| PX4 SITL 1.18.0 | The DDS adapter normalizes live X500 status and battery data. The opt-in SITL command profile executes authorized local position samples and requests Hold or Land. |
+| PX4 SITL 1.18.0 | The DDS adapter normalizes live X500 status and battery data. The opt-in C++ Offboard adapter executes authorized position samples and requests Hold or Land. |
 
 ## Architecture
 
