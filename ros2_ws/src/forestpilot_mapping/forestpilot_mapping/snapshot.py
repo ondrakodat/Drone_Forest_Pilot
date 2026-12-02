@@ -15,6 +15,11 @@ class CellState(IntEnum):
     OUT_OF_BOUNDS = 3
 
 
+def face_neighbors(cell):
+    x, y, z = cell
+    return ((x - 1, y, z), (x + 1, y, z), (x, y - 1, z), (x, y + 1, z), (x, y, z - 1), (x, y, z + 1))
+
+
 class GridGeometry:
     def __init__(self, origin, size, resolution):
         self.origin = tuple(origin)

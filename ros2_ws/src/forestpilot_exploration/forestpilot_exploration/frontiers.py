@@ -8,14 +8,9 @@ from itertools import product
 from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, sin
 
 from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.clearance import swept_clearance
 from forestpilot_mapping.grid import ray_cells
-from forestpilot_mapping.snapshot import CellState
-from forestpilot_safety.collision import swept_clearance
-
-
-def neighbors(cell):
-    x, y, z = cell
-    return ((x - 1, y, z), (x + 1, y, z), (x, y - 1, z), (x, y + 1, z), (x, y, z - 1), (x, y, z + 1))
+from forestpilot_mapping.snapshot import CellState, face_neighbors as neighbors
 
 
 @dataclass(frozen=True)

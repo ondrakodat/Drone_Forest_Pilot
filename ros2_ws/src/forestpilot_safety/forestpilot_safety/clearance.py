@@ -9,9 +9,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from forestpilot_health.relay import SECOND_NS, run_node, seconds_parameter, stamp_ns
 from forestpilot_interfaces.msg import OccupancyGrid3D
 from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping.clearance import CollisionResult, swept_clearance, vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
 from forestpilot_planning.candidate import validate_candidate
-from forestpilot_safety.collision import CollisionResult, swept_clearance, vehicle_padding
 
 RESULT = CheckClearance.Response
 

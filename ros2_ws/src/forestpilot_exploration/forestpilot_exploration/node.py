@@ -21,8 +21,8 @@ from forestpilot_exploration.mission import ACTIVE, Mission
 from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, seconds_parameter, stamp_ns
 from forestpilot_interfaces.msg import ExplorationFeedback, ExplorationTarget, InputStatus, OccupancyGrid3D
 from forestpilot_interfaces.msg import MissionStatus as State
+from forestpilot_mapping.clearance import vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
-from forestpilot_safety.collision import vehicle_padding
 
 TERMINAL = {State.COMPLETED, State.FAILED, State.ABORTED}
 
