@@ -385,3 +385,40 @@ markers, and reset the horizontal slice to unknown before mapping new data.
 A clean workspace built all 11 packages and passed 53 tests.
 
 [Reproduce the publication benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Native occupancy transport
+
+On 2026-12-02, the publication benchmark compared the cached Python payloads
+with the C++ ROS transport on the same grids. All decoded fields matched in
+all three outputs across every revision. In the native run, the time before
+the publisher call includes C++ construction and ROS serialization.
+
+| Workload | Python p95 | C++ p95 |
+| --- | ---: | ---: |
+| Publication with 1,600 initial voxels | 4.744 ms | 0.574 ms |
+| Publication with 13,800 initial voxels | 37.924 ms | 4.203 ms |
+
+A separate local DDS fixture sent 20 localized depth clouds per second.
+The maps each reached 6,924 observed voxels. Delivery starts when the fixture
+sends the localized observation and ends in the typed subscriber callback.
+Each run measured 30 matched revisions with a 250 ms mapper update period.
+
+| Delivery p95 | Cached Python | C++ transport |
+| --- | ---: | ---: |
+| Occupancy | 46.048 ms | 37.394 ms |
+| Markers | 68.448 ms | 60.144 ms |
+| Horizontal slice | 69.142 ms | 60.852 ms |
+
+A shorter polling interval and an attempt on arrival were also tried. Both
+increased delivery p95 in their paired runs. The production mapper uses the
+existing 250 ms revision cadence with 50 ms polling in this profile. A clean
+workspace built 12 packages and passed 53 tests. The fault fixture verified
+invalid depth, missing transforms, localization loss and the empty map and
+RViz outputs after a clock rewind.
+
+The final medium-forest Gazebo run published 24 measured updates at
+3.41 Hz wall time. Publication took 0.647 ms at the median and 4.450 ms at
+p95. The clearance service used a live occupancy revision to reject a
+swept path through an occupied voxel.
+
+[Reproduce the transport measurements](../simulation/README.md#verify-and-view-the-3d-occupancy-map)

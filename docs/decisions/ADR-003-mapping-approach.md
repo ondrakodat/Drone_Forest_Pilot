@@ -36,12 +36,15 @@ reject expired or superseded maps. Revisions use an increasing wall-time
 identity so that repeated observations and ordinary mapper restarts receive
 distinct identifiers. [Clearance design](ADR-005-swept-voxel-clearance.md)
 
-Publication reuses each voxel's message and center while its state permits.
-When cells change, the mapper rebuilds the ordered occupancy list, marker
-groups and horizontal slice. Each publication carries the current header
-on all three products. A reset discards the old voxel payloads and issues
-marker deletions and an unknown slice with the empty occupancy revision.
-[Publication measurements](../development-environment.md#occupancy-publication-timing)
+The C++ transport caches native ROS message payloads while the voxel states
+match. When cells change, it rebuilds the ordered occupancy list, marker
+groups and horizontal slice. Each publication carries the current header.
+The transport serializes through ROS type support and supplies the bytes to
+the existing typed publishers. A reset issues marker deletions and an
+unknown slice with the empty occupancy revision.
+[Transport measurements](../development-environment.md#native-occupancy-transport)
+[ROS serialization](https://github.com/ros2/rclcpp/blob/jazzy/rclcpp/include/rclcpp/serialization.hpp)
+[ROS publisher](https://github.com/ros2/rclpy/blob/jazzy/rclpy/rclpy/publisher.py)
 
 ## Alternatives and follow-up
 

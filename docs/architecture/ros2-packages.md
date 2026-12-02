@@ -21,6 +21,8 @@ flowchart TD
     mapping --> health
     planning --> health
     mapping --> interfaces
+    mapping --> mapping_transport[forestpilot_mapping_transport]
+    mapping_transport --> interfaces
     exploration --> interfaces
     exploration --> health
     exploration --> mapping
@@ -45,6 +47,7 @@ flowchart TD
 | `forestpilot_sensors` | Measurement validation, freshness and normalized sensor streams. |
 | `forestpilot_localization` | Pose, odometry and transform validity. |
 | `forestpilot_mapping` | Occupancy representation, integration and map revision. |
+| `forestpilot_mapping_transport` | Native ROS serialization of occupancy, markers and the horizontal slice. |
 | `forestpilot_exploration` | Frontier detection, goal selection and mission progression. |
 | `forestpilot_planning` | Global path search, trajectory generation and candidate diagnostics. |
 | `forestpilot_safety` | Independent health monitoring, trajectory checks and execution permission. |
@@ -54,7 +57,8 @@ namespace an instance. Put shared message generation in an `ament_cmake`
 package. Python nodes can use `ament_python` and native nodes `ament_cmake`.
 The PX4 package uses `ament_cmake_python` alongside C++ to install its
 Python telemetry node with the C++ Offboard adapter. The Python mapping
-package builds its native voxel integration module with setuptools.
+package builds its native voxel integration module with setuptools. The
+mapping transport uses CMake to link the generated ROS message types.
 Keep node configuration in profile-scoped ROS parameter files, validate
 required parameters at startup, and log changes in health and mission state
 with the node's logger. Throttle repeated warnings from persistent faults.

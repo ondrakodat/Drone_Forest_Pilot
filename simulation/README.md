@@ -155,6 +155,19 @@ python3 scripts/phase5/benchmark-map-publication.py --voxels 13800
 
 [Recorded publication timings](../docs/development-environment.md#occupancy-publication-timing)
 
+Run the DDS delivery fixture on a separate local ROS graph with wall time.
+Start the mapper in one sourced terminal and the fixture in another.
+
+```bash
+ros2 run forestpilot_mapping occupancy_mapper --ros-args -r __ns:=/forestpilot -p depth_frame:=probe_optical
+```
+
+```bash
+python3 scripts/phase5/benchmark-map-delivery.py
+```
+
+[Native transport and delivery results](../docs/development-environment.md#native-occupancy-transport)
+
 The mapper defaults to 0.4 m voxels in `odom` over a 36 × 36 × 10 m volume.
 For native ROS bringup, pass `perception:=true mapping:=true` to the core
 launch when using a compatible depth source. Override the `occupancy_mapper`
