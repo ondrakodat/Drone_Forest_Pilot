@@ -619,7 +619,8 @@ Selected-target follow now has separate verification from dynamic avoidance.
 - [x] Fly one bounded approach from a selected track and verify Hold on track loss in PX4 SITL.
 - [x] Verify independently cleared trajectory handoff on one map revision in PX4 SITL.
 - [x] Generate and execute planner successors on one corridor revision in PX4 SITL.
-- [ ] Revalidate the executing route and successor against changing live map revisions.
+- [x] Revalidate the executing route across controlled map revisions and verify Hold on a blocked route in PX4 SITL.
+- [ ] Verify revalidation with a live depth map and exercise map changes during a pending successor handoff.
 - [ ] Integrate onboard detection and identity tracking for people and vehicles.
 - [ ] Verify a complete follow flight against a moving target in simulation.
 

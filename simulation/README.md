@@ -415,6 +415,26 @@ the handoff checks. The test observes progress beyond the first endpoint and
 then changes the map revision to exercise Hold and disarm.
 [Verification results](../docs/development-environment.md#planner-generated-follow-legs-in-px4-sitl)
 
+## Verify map revalidation during follow
+
+Start a fresh isolated Compose instance in the `open` layout with the
+normal command adapter disabled. Run `planner-revalidate` to exercise a
+changing synthetic map during the real planner-generated follow leg.
+
+```bash
+FOREST_SCENARIO=open docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh planner-revalidate
+docker compose -f simulation/compose.yaml down
+```
+
+The probe makes two occupancy changes outside the flight envelope. Each
+change requires renewed permission for the same trajectory on the new map
+revision, confirmation from the adapter and matching planner status. It then
+adds an occupied voxel to the trajectory envelope and checks withdrawal, Hold,
+landing and disarm. The fixture enables the experimental parameter on all
+three nodes and uses a 50 ms supervisor check interval.
+[Verification results](../docs/development-environment.md#map-revalidation-in-px4-sitl)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

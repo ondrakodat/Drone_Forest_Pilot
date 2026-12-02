@@ -489,3 +489,27 @@ The default ROS planning fixture also passed A* detour, motion, clearance,
 target withdrawal and clock reset checks. A clean workspace built all 12
 packages and passed 59 tests.
 [Repeat the planner follow check](../simulation/README.md#verify-planner-generated-follow-legs)
+
+## Map revalidation in PX4 SITL
+
+On 2026-12-02, the headless `open` scenario used the real follow and control
+nodes with two planner-generated legs, a synthetic target track and a changing
+occupancy fixture. Two updates changed voxels outside the swept envelope.
+The supervisor obtained independent clearance on each revision, and the same
+trajectory continued in Offboard. The X500 moved 0.36 m across both legs.
+
+| Observation | Result |
+| --- | ---: |
+| First clear map publication to matching planner status and adapter binding | 126.07 ms |
+| Second clear map publication to matching planner status and adapter binding | 170.12 ms |
+| Obstructed map publication to adapter inhibition | 35.26 ms |
+| Setpoints received between obstructed map publication and inhibition | 1 |
+
+The blocked update received no renewed lease. PX4 confirmed Hold, the
+setpoint stream stayed quiet, and the vehicle landed and disarmed. The
+fixture used synthetic occupancy revisions with the standard 200 ms
+permission lease. Live depth maps and updates during a pending handoff
+remain separate integration cases.
+A clean workspace built 12 packages and passed 62 tests. The original
+safety fixture also passed its lease, input expiry and clock reset checks.
+[Repeat the map revalidation check](../simulation/README.md#verify-map-revalidation-during-follow)

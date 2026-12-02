@@ -48,8 +48,15 @@ occupancy revision.
   setpoint, then obtains independent clearance in a separate request.
   The adapter activates the staged trajectory only while both exact
   leases are current and the interpolated position, heading and velocity
-  differ by at most 0.1 m, 0.1 rad and 0.2 m/s respectively. A new map
-  revision invalidates both leases under the ordinary map checks.
+  differ by at most 0.1 m, 0.1 rad and 0.2 m/s respectively.
+- Enable map revalidation separately with `allow_map_revalidation` on the
+  planner, supervisor and adapter. The supervisor checks the stopping and
+  full trajectory envelopes on the new snapshot and requests independent
+  clearance for that exact revision. It sends no lease extension while it
+  waits. An obstructed path, other input fault or expired prior lease
+  revokes authority. A successful check changes only the bound map revision
+  and preserves the candidate identity, samples and timing. The adapter
+  accepts the new binding while the previous lease is still valid.
 
 ## Consequences
 
@@ -80,8 +87,11 @@ map revision change withdraws the plan.
 The isolated planner-follow fixture provides the track and corridor. The
 planner generates all flight candidates, including the stationary entry and
 handoff windows. The test uses short legs and longer map and candidate ages
-for the fixed corridor under slower wall-clock simulation. Successor
-revalidation across live map revisions remains a separate integration step.
+for the synthetic corridor under slower wall-clock simulation. The
+revalidation fixture changes occupied cells outside and inside the executing
+flight envelope. It verifies renewal for the same trajectory identity and
+Hold after obstruction. Live depth mapping and a map update during a pending
+handoff remain separate integration cases.
 [Planner follow fixture](../../simulation/README.md#verify-planner-generated-follow-legs)
 
 The SITL timing results measure the DDS output observed by the test
