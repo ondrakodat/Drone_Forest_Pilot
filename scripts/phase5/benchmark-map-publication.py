@@ -2,6 +2,7 @@
 
 import argparse
 from hashlib import sha256
+import json
 from struct import Struct
 from time import perf_counter_ns
 from types import SimpleNamespace
@@ -9,7 +10,8 @@ from unittest.mock import patch
 
 import numpy as np
 import rclpy
-from rclpy.serialization import serialize_message
+from rclpy.serialization import deserialize_message, serialize_message
+from rosidl_runtime_py.convert import message_to_ordereddict
 from std_msgs.msg import Header
 
 from forestpilot_mapping.node import OccupancyMapper
@@ -38,7 +40,7 @@ def benchmark(probe, voxel_count, updates):
             serialized = serialize_message(message)
             finished = perf_counter_ns()
             measurements[name].append(((built - probe.last) / 1e6, (finished - built) / 1e6))
-            messages.append(serialized)
+            messages.append((type(message), serialized))
             probe.last = perf_counter_ns()
 
         return SimpleNamespace(publish=capture)
@@ -59,9 +61,12 @@ def benchmark(probe, voxel_count, updates):
             start = probe.last = perf_counter_ns()
             probe.publish_map(header)
             measurements["total"].append((perf_counter_ns() - start) / 1e6)
-            for message in messages:
-                digest.update(LENGTH.pack(len(message)))
-                digest.update(message)
+            # CDR alignment padding can differ across identical ROS messages.
+            for kind, serialized in messages:
+                fields = message_to_ordereddict(deserialize_message(serialized, kind))
+                canonical = json.dumps(fields, separators=(",", ":"), allow_nan=False).encode()
+                digest.update(LENGTH.pack(len(canonical)))
+                digest.update(canonical)
 
     print(f"PUBLICATION: updates={updates} initial_voxels={voxel_count} "
           f"final_voxels={len(mapping.cells)} sha256={digest.hexdigest()}")
