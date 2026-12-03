@@ -285,7 +285,7 @@ private:
     if (allow_map_revalidation_ && message->granted && candidate_ &&
       message->trajectory_id == trajectory_.id && message->map_revision != trajectory_.revision)
     {
-      if (owns_mode_ && session_ && message->map_revision > trajectory_.revision && stamp > permission_.stamp &&
+      if (message->map_revision > trajectory_.revision && stamp > permission_.stamp &&
         (!map_permission_.message || stamp > map_permission_.stamp))
       {
         map_permission_.store(std::move(message), stamp);
@@ -615,7 +615,9 @@ private:
     {
       return "operator or PX4 selected a different flight mode";
     }
-    if (allow_map_revalidation_ && owns_mode_ && status.nav_state == kOffboard && !pending_) {
+    if (allow_map_revalidation_ &&
+      (status.nav_state == kHold || (owns_mode_ && status.nav_state == kOffboard && !pending_)))
+    {
       try_map_rebind(tick, steady);
     }
     const bool allowed = authorized(tick, steady);
@@ -696,6 +698,9 @@ private:
       }
     } else if (status->nav_state != kOffboard && !pending_) {
       owns_mode_ = false;
+      if (allow_map_revalidation_ && status->nav_state == kHold) {
+        try_map_rebind(tick, steady);
+      }
     }
   }
 

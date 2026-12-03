@@ -276,12 +276,12 @@ class PathPlanner(Node):
                 and now < stamp_ns(lease.expires_at) <= stamp_ns(candidate.expires_at)
                 and 0 <= steady_now - received < 250_000_000)
 
-    def in_offboard(self, now, steady_now):
+    def in_vehicle_mode(self, now, steady_now, *modes):
         if self.vehicle is None:
             return False
         vehicle, received = self.vehicle
         age = now - stamp_ns(vehicle.header.stamp)
-        return (vehicle.connected and vehicle.armed and not vehicle.failsafe and vehicle.mode == VehicleState.MODE_OFFBOARD
+        return (vehicle.connected and vehicle.armed and not vehicle.failsafe and vehicle.mode in modes
                 and 0 <= age < self.max_age and 0 <= steady_now - received < self.max_age)
 
     def handoff_start(self, snapshot, target_id, position, goal, orientation, velocity, now, steady_now):
@@ -304,7 +304,9 @@ class PathPlanner(Node):
 
         header = Header(frame_id=self.frame, stamp=now.to_msg())
         if candidate.map_revision != snapshot.revision:
-            if not self.allow_map_revalidation or not self.in_offboard(now.nanoseconds, steady_now):
+            if not self.allow_map_revalidation or not self.in_vehicle_mode(
+                now.nanoseconds, steady_now, VehicleState.MODE_HOLD, VehicleState.MODE_OFFBOARD,
+            ):
                 raise ValueError("current trajectory no longer fits the map revision")
             rebound = deepcopy(candidate)
             rebound.map_revision = snapshot.revision
@@ -318,7 +320,8 @@ class PathPlanner(Node):
                     candidate.trajectory_id, target_id, plan.expanded)
         if (self.pending_plan is not None or not plan.settled_at <= now.nanoseconds < finish - 300_000_000
                 or candidate.map_revision != snapshot.revision or self.goal[0].map_revision != snapshot.revision
-                or not self.in_offboard(now.nanoseconds, steady_now) or dist(endpoint, goal) <= 0.1
+                or not self.in_vehicle_mode(now.nanoseconds, steady_now, VehicleState.MODE_OFFBOARD)
+                or dist(endpoint, goal) <= 0.1
                 or not self.live_lease(candidate, now.nanoseconds, steady_now)):
             return None
         heading = rotation(final.orientation)
@@ -345,7 +348,7 @@ class PathPlanner(Node):
                 if seam is None:
                     return
                 start, initial, velocity = seam
-            elif self.allow_handoff and self.in_offboard(now.nanoseconds, steady_now):
+            elif self.allow_handoff and self.in_vehicle_mode(now.nanoseconds, steady_now, VehicleState.MODE_OFFBOARD):
                 raise ValueError("a new initial trajectory requires exiting Offboard")
         except ValueError as error:
             self.last_request = None

@@ -467,7 +467,7 @@ class NavigationGuard:
             candidate = self.bound_candidate or self.candidate.value
             if "map" not in faults and "planner" not in faults and odometry is not None:
                 snapshot = self.map.value
-                if (self.allow_map_revalidation and not faults and not emergency and active
+                if (self.allow_map_revalidation and not faults and not emergency and vehicle.mode in AUTONOMY_MODES
                         and self.machine.state == SafetyStatus.NORMAL
                         and candidate.map_revision < snapshot.revision and planner.trajectory_id == candidate.trajectory_id
                         and self.candidate.value.map_revision <= planner.map_revision <= candidate.map_revision):
