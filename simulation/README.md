@@ -520,6 +520,28 @@ selected track from live odometry. To run the primary stack in follow
 mode during a probe, set `FORESTPILOT_FOLLOW_TARGET_ID=7` on the Compose
 `up` command. The primary stack and the probe use separate ROS namespaces.
 
+## Record the onboard camera
+
+Start the recorder in the running simulation before a control probe. The
+recorder subscribes to the normalized RGB topic and saves sampled raw
+RGB data with the acquisition stamp and latest odometry altitude for
+each frame. The default sampling stride gives 480 × 270 from the
+simulated camera. Start the control probe in a second terminal and copy
+the files before removing the Compose instance.
+
+```bash
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh \
+  python3 /control-checks/record-camera.py /tmp/forestpilot-camera --timeout 180
+docker compose -f simulation/compose.yaml cp ros:/tmp/forestpilot-camera.rgb .
+docker compose -f simulation/compose.yaml cp ros:/tmp/forestpilot-camera.jsonl .
+ffmpeg -f rawvideo -pixel_format rgb24 -video_size 480x270 -framerate 8 \
+  -i forestpilot-camera.rgb -c:v libx264 -pix_fmt yuv420p forestpilot-camera.mp4
+```
+
+The FFmpeg example makes a quick constant-rate preview. Use the timestamps
+in the JSONL file for playback paced in simulation time.
+[View the onboard footage](../README.md#onboard-camera-replay)
+
 ## Standalone X500 startup check
 
 Use the X500 configuration from the repository root to start the upstream

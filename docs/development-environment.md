@@ -727,3 +727,14 @@ A separate clean ROS 2 Jazzy build on the same date built all 12
 packages and passed 64 tests. The ROS launch, live Gazebo bridge and PX4
 DDS smoke checks also passed.
 [Watch the map recording](../README.md#live-map-from-px4-sitl)
+
+### Onboard camera recording for the README
+
+The warehouse coverage probe on 2026-12-03 recorded 69 RGB
+camera samples across 21.47 seconds of simulation time. Each sample
+contains the capture time in `oakd_optical_frame` and the latest odometry
+altitude. The video uses a fixed exposure adjustment and resamples the
+recorded timestamps to 15 frames per second. The README preview shortens
+the replay. In the same run the geometry check found 12 clear approaches
+in 12 samples, safety granted zero permissions, and PX4 landed and disarmed.
+[Watch the onboard recording](../README.md#onboard-camera-replay)

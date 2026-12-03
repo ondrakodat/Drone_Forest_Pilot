@@ -8,7 +8,8 @@ plan motion through observed free space. Gazebo and PX4 provide inputs
 through ROS 2 adapters. Forest layouts and an indoor warehouse exercise the
 same mapping and navigation core.
 
-[Live map](#live-map-from-px4-sitl) · [Test results](#verified-test-results) ·
+[Live map](#live-map-from-px4-sitl) · [Onboard camera](#onboard-camera-replay) ·
+[Test results](#verified-test-results) ·
 [Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Roadmap](#roadmap)
 
@@ -32,6 +33,18 @@ ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
 ```
 
 [Run the live mapping check and open the RViz view](simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Onboard camera replay
+
+![Onboard RGB replay from the X500's forward camera during simulated takeoff, hover and landing in the warehouse. The overlay displays the simulation time and odometry altitude.](docs/media/warehouse-fpv.gif)
+
+The footage comes from the simulated Oak-D RGB camera during a separate
+warehouse coverage run. The preview is shortened and the MP4 follows the
+recorded simulation time. This run stayed in PX4 Hold during sampling
+and ended with landing and disarm.
+
+[Watch the MP4](docs/media/warehouse-fpv.mp4) ·
+[Record another camera run](simulation/README.md#record-the-onboard-camera)
 
 ## Verified test results
 
