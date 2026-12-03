@@ -45,6 +45,7 @@ class SearchSettings:
     max_groups: int = 64
     max_viewpoints: int = 24
     max_visibility_cells: int = 40
+    max_observation_distance_m: float = 0.0
     sensor_range_m: float = 8.0
     horizontal_fov_rad: float = 1.274
     vertical_fov_rad: float = 1.013
@@ -55,6 +56,8 @@ class SearchSettings:
         if min(self.min_cluster_cells, self.max_search_cells, self.max_groups, self.max_viewpoints,
                self.max_visibility_cells, self.max_voxel_checks) < 1:
             raise ValueError("frontier search limits must be positive")
+        if not isfinite(self.max_observation_distance_m) or self.max_observation_distance_m < 0:
+            raise ValueError("maximum observation distance must be finite and nonnegative")
         if not (isfinite(self.sensor_range_m) and self.sensor_range_m > 0
                 and 0 < self.horizontal_fov_rad < pi and 0 < self.vertical_fov_rad < pi):
             raise ValueError("expected a finite positive visibility range and field of view below pi")
@@ -178,7 +181,9 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     candidates = nsmallest(settings.max_groups, candidates,
                            key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
 
-    allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded}
+    distance_limit = settings.max_observation_distance_m
+    allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded
+               and (distance_limit == 0.0 or distances[cell] <= distance_limit)}
     retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
     ranked = []
     viable_groups = set()

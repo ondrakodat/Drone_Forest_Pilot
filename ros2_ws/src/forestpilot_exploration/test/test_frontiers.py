@@ -62,6 +62,17 @@ def test_occlusion_and_sensor_range_can_make_frontiers_unavailable():
     assert choose_observation(corridor(), start, 0.74, short_range).observation is None
 
 
+def test_observation_distance_limit_covers_the_path_from_the_current_pose():
+    snapshot = corridor()
+    start = (2.25, 3.5, 3.5)
+    options = dict(sensor_offset_m=(0., 0., 0.))
+    nearby = choose_observation(snapshot, start, 0.74, SearchSettings(max_observation_distance_m=0.75, **options))
+    assert nearby.observation is not None
+    assert nearby.observation.distance_m == pytest.approx(0.25)
+    too_short = SearchSettings(max_observation_distance_m=0.1, **options)
+    assert choose_observation(snapshot, start, 0.74, too_short, preferred=nearby.observation).observation is None
+
+
 def test_completion_requires_observation_of_the_full_bounded_grid():
     assert choose_observation(corridor(observed=True), (2.5, 3.5, 3.5), 0.74, SearchSettings()).completed
     abandoned = choose_observation(corridor(), (8.5, 3.5, 3.5), 0.74, SearchSettings())

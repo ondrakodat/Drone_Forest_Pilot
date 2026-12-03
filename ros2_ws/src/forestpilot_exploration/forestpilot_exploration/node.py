@@ -322,7 +322,7 @@ class FrontierExplorer(Node):
                 self.best_distance = distance
                 self.last_progress = steady_now
 
-        preferred = self.selection if self.mission.state == State.NAVIGATING else None
+        preferred = self.selection if self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING) else None
         result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred)
         steady_now = self.steady.now().nanoseconds
         if self.inputs(self.get_clock().now().nanoseconds, steady_now) is None:
