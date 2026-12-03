@@ -105,6 +105,11 @@ def test_started_bounded_observation_keeps_its_pose_only_while_the_remaining_rou
 
 
 def test_completion_requires_observation_of_the_full_bounded_grid():
-    assert choose_observation(corridor(observed=True), (2.5, 3.5, 3.5), 0.74, SearchSettings()).completed
-    abandoned = choose_observation(corridor(), (8.5, 3.5, 3.5), 0.74, SearchSettings())
+    settings = SearchSettings()
+    start = (2.5, 3.5, 3.5)
+    partial = corridor()
+    full = corridor(observed=True)
+    assert choose_observation(partial, start, 0.74, settings).observation is not None
+    assert choose_observation(full, start, 0.74, settings).completed
+    abandoned = choose_observation(partial, (8.5, 3.5, 3.5), 0.74, settings)
     assert not abandoned.completed and abandoned.observation is None and abandoned.unavailable == 2

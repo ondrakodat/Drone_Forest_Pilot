@@ -2,7 +2,7 @@
 
 from collections import deque
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
 from heapq import nsmallest
 from itertools import product
 from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, remainder, sin, tau
@@ -71,7 +71,8 @@ class SearchSettings:
 def frontier_groups(snapshot, free):
     unknown_faces = {}
     for cell in free:
-        adjacent = tuple(neighbor for neighbor in neighbors(cell) if snapshot.cell_state(neighbor) == CellState.UNKNOWN)
+        adjacent = tuple(neighbor for neighbor in neighbors(cell)
+                         if neighbor not in free and snapshot.cell_state(neighbor) == CellState.UNKNOWN)
         if adjacent:
             unknown_faces[cell] = adjacent
 
@@ -92,6 +93,14 @@ def frontier_groups(snapshot, free):
         center = tuple(sum(axis) / len(members) for axis in zip(*(snapshot.center(cell) for cell in members)))
         groups.append(Frontier(tuple(sorted(members)), center))
     return tuple(groups), unknown_faces
+
+
+@lru_cache(maxsize=1)
+def frontier_geometry(snapshot):
+    """Reuse map-only work between exploration ticks on the same snapshot."""
+    free = frozenset(snapshot.indices(CellState.FREE))
+    groups, faces = frontier_groups(snapshot, free)
+    return free, groups, faces
 
 
 def reachable_centers(snapshot, free, start, padding, settings):
@@ -171,8 +180,7 @@ def recover_path(snapshot, parents, start, goal):
 
 def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *,
                        navigating=False, heading=None):
-    free = set(snapshot.indices(CellState.FREE))
-    groups, faces = frontier_groups(snapshot, free)
+    free, groups, faces = frontier_geometry(snapshot)
     if not groups and snapshot.observed_count == prod(snapshot.size):
         return SearchResult(groups, completed=True, detail="all voxels in the bounded map have been observed")
 

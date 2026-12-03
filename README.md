@@ -60,12 +60,13 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 78 tests passed. |
+| ROS 2 Jazzy workspace | 12 packages checked and 79 tests passed. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
 | Timed trajectory clearance | Median fell from 4.370 to 1.261 ms for a short path with stationary windows. All 600 comparison cases returned identical results and voxel-budget counts. |
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
+| Frontier search on recorded warehouse maps | Median search time fell from 64.381 to 41.398 ms on the first search of a snapshot and from 63.859 to 3.424 ms when searching it again. All 30 maps produced identical results in the replay. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | Two of three low-load runs confirmed arrival at an observation pose selected from the live map. The latest moved 0.232 m, accepted 20 renewals in Offboard and reached 0.064 m position error and 0.199 rad heading error. All three returned to Hold, landed and disarmed. |
 | Obstacle detected by live warehouse sensors | After PX4 confirmed Offboard, a box spawned in Gazebo turned two free voxels in the flight envelope into occupied voxels. The supervisor rejected the occupied stopping envelope. The adapter stopped 348.88 ms after the spawn request and PX4 confirmed Hold, landed and disarmed. |

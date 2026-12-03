@@ -26,6 +26,9 @@ The viewing model uses the configured X500 camera offset, yaw, horizontal
 and vertical field of view, and 8 m default range.
 A voxel traversal checks the sightline to each sampled frontier cell through
 known free space. This score estimates how much the next view could reveal.
+The explorer reuses frontier groups from the current occupancy snapshot.
+Each search still evaluates reachability and swept clearance from the
+latest accepted pose.
 
 Reject stale inputs and covariance above the profile's standard-deviation
 limits. The defaults are 0.25 m position and 0.35 rad attitude. For search
@@ -52,6 +55,9 @@ leg by reporting `STARTED`. Subsequent snapshots can keep the same target
 position and heading if the remaining direct route fits the limit and its
 entire padded sweep is still observed free. This continuity keeps a short
 approach consistent while its frontier changes as observations arrive.
+The arrival of a map dispatches this check for an active bounded leg as
+soon as its inputs are ready. The periodic watchdog still checks freshness
+and pauses navigation when required.
 If the sweep fails, normal frontier selection and withdrawal rules apply.
 The timed planner and independent clearance continue to check each exact
 candidate and occupancy revision.

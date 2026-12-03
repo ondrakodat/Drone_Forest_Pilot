@@ -134,6 +134,8 @@ class FrontierExplorer(Node):
             self.excluded.clear()
         self.map = (snapshot, self.steady.now().nanoseconds)
         self.last_revision = snapshot.revision
+        if self.mission.state == State.NAVIGATING and self.settings.max_observation_distance_m > 0:
+            self.advance(on_map=True)
 
     def receive_pose(self, msg):
         self.pose = (msg, self.steady.now().nanoseconds)
@@ -295,6 +297,9 @@ class FrontierExplorer(Node):
         self.markers.publish(MarkerArray(markers=[boundary, arrow]))
 
     def update(self):
+        self.advance()
+
+    def advance(self, *, on_map=False):
         if self.clock_reset_pending:
             self.clock_reset_pending = False
             if self.mission.state in ACTIVE:
@@ -306,7 +311,7 @@ class FrontierExplorer(Node):
         steady_now = self.steady.now().nanoseconds
         current = self.inputs(now, steady_now)
         if current is None:
-            if state not in (State.INITIALIZING, State.PAUSED):
+            if not on_map and state not in (State.INITIALIZING, State.PAUSED):
                 self.pause("waiting for fresh map and confident localization", True)
             return
         if state == State.PAUSED:
