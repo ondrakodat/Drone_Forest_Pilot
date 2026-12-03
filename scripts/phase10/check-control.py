@@ -382,10 +382,15 @@ class FollowFixture(Fixture):
             self.goal_withdrawn_at = monotonic_ns()
             self.withdraw()
 
+    def track_header(self):
+        return self.header()
+
     def tick(self):
         super().tick()
         if self.target_origin is not None:
-            header = self.header()
+            header = self.track_header()
+            if header is None:
+                return
             elapsed = ((stamp_ns(header.stamp) - self.motion_started) / SECOND_NS
                        if self.motion_started is not None else 0.0)
             x, y, z = self.target_origin
@@ -673,7 +678,19 @@ class LiveEnvelopeFixture(FollowFixture):
             node.create_subscription(PointCloud2, "/forestpilot/input/lidar/points",
                                      lambda msg: self.data.update(live_lidar=msg), qos_profile_sensor_data)
         self.granted = set()
+        self.last_track_observation = 0
         node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_grant, 5)
+
+    def track_header(self):
+        """Timestamp each simulated target observation with its acquired pose."""
+        odometry = self.data.get("odometry")
+        if odometry is None:
+            return None
+        stamp = stamp_ns(odometry.header.stamp)
+        if not self.last_track_observation < stamp <= stamp_ns(self.header().stamp):
+            return None
+        self.last_track_observation = stamp
+        return odometry.header
 
     def record_grant(self, lease):
         if lease.granted:
