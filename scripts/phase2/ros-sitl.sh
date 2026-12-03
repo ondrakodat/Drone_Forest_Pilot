@@ -9,12 +9,13 @@ if (($# > 0)); then
     exec "$@"
 fi
 
-bridge_config=$(mktemp --suffix=.yaml)
+state_bridge_config=$(mktemp --suffix=.yaml)
+perception_bridge_config=$(mktemp --suffix=.yaml)
 pids=()
 cleanup() {
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
-    rm -f "$bridge_config"
+    rm -f "$state_bridge_config" "$perception_bridge_config"
 }
 trap cleanup EXIT
 trap 'exit 0' TERM INT
@@ -22,7 +23,7 @@ trap 'exit 0' TERM INT
 world="/world/forest_${FOREST_SCENARIO}"
 model="$world/model/x500_depth_0/link"
 rgb="$model/camera_link/sensor/IMX214"
-cat > "$bridge_config" <<EOF
+cat > "$state_bridge_config" <<EOF
 - ros_topic_name: /clock
   gz_topic_name: $world/clock
   ros_type_name: rosgraph_msgs/msg/Clock
@@ -42,6 +43,8 @@ cat > "$bridge_config" <<EOF
   gz_type_name: gz.msgs.Odometry
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
+EOF
+cat > "$perception_bridge_config" <<EOF
 - ros_topic_name: input/camera/rgb/image_raw
   gz_topic_name: $rgb/image
   ros_type_name: sensor_msgs/msg/Image
@@ -85,7 +88,12 @@ pids+=("$!")
 ros2 run forestpilot_px4 px4_telemetry --ros-args -r __ns:=/forestpilot \
     -p use_sim_time:=true -p telemetry_timeout_sec:=4.0 &
 pids+=("$!")
-ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -p "config_file:=$bridge_config" &
+# Keep clock and odometry callbacks independent of image and cloud conversion.
+ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -r __node:=sitl_state_bridge \
+    -p "config_file:=$state_bridge_config" &
+pids+=("$!")
+ros2 run ros_gz_bridge parameter_bridge --ros-args -r __ns:=/forestpilot -r __node:=sitl_perception_bridge \
+    -p "config_file:=$perception_bridge_config" &
 pids+=("$!")
 # The simulated RGB and depth lenses share an origin in the upstream Oak-D Lite SDF.
 ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id oakd_optical_frame \

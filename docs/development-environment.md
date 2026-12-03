@@ -706,6 +706,12 @@ inhibited after 0.052 m of displacement when the ROS clock failed to advance
 for more than the 200 ms permission lifetime. The probe observed Hold,
 landing and disarm.
 
+A subsequent headless run used separate state and perception bridges and
+15 Hz RGB rendering. During the four-second Offboard command window, the
+longest interval between advancing clock messages was 84.37 ms, and the
+adapter accepted six renewed revisions. PX4 reported Offboard, but the
+service acknowledgement timed out before the adapter could send setpoints.
+
 Arrival at a live observation pose and the effect of a new obstacle detected
 by live sensors remain pending. The separate `planner-revalidate` run
 exercises a blocked corridor using a synthetic occupancy revision.

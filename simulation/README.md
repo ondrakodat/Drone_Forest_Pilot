@@ -499,8 +499,9 @@ docker compose -f simulation/compose.yaml down
 
 The sensor-only option leaves the live inputs and map running while the probe
 starts its navigation graph in a separate namespace. The compact RGB profile
-retains the depth and LiDAR geometry and lowers RGB from 1920 × 1080 to
-640 × 360. The probe looks for a reachable observation pose within 0.60 m of
+keeps the depth and LiDAR settings and runs the RGB camera at 640 × 360 and
+15 Hz. Separate bridges carry clock, IMU and odometry streams and camera and
+LiDAR streams. The probe looks for a reachable observation pose within 0.60 m of
 travel, an exact permission across two live map revisions and measured
 progress to the position and heading. The probe submits `STARTED` after
 the adapter accepts priming for the selected goal. It checks for confirmed

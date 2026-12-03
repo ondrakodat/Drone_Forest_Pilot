@@ -21,9 +21,11 @@ from xml.etree import ElementTree
 
 model = Path(sys.argv[1])
 tree = ElementTree.parse(model)
-image = tree.find(".//sensor[@name='IMX214']/camera/image")
+rgb = tree.find(".//sensor[@name='IMX214']")
+image = rgb.find("camera/image")
 image.find("width").text = "640"
 image.find("height").text = "360"
+rgb.find("update_rate").text = "15"
 tree.write(model, encoding="utf-8", xml_declaration=True)
 PY
     export GZ_SIM_RESOURCE_PATH="$models:$GZ_SIM_RESOURCE_PATH"
