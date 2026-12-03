@@ -34,7 +34,7 @@ from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, O
 from forestpilot_interfaces.msg import OccupancyVoxel, SafetyEvent, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
@@ -793,8 +793,9 @@ class LiveExplorationFixture(Fixture):
         self.begin = node.create_client(Trigger, BASE + "exploration/start")
         self.pause_exploration = node.create_client(Trigger, BASE + "exploration/pause")
         self.feedback = node.create_publisher(ExplorationFeedback, BASE + "exploration/feedback", 5)
+        node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy",
+                                 lambda data: self.data.update(live_map=occupancy_message(data)), RETAINED, raw=True)
         for kind, topic, name in (
-            (OccupancyGrid3D, "/forestpilot/mapping/occupancy", "live_map"),
             (ExplorationTarget, BASE + "exploration/target", "goal"),
             (TrajectoryCandidate, BASE + "planning/candidate", "candidate"),
             (NavigationStatus, BASE + "planning/status", "planner_status"),
@@ -840,7 +841,7 @@ class LiveExplorationFixture(Fixture):
 
     def explore(self):
         live = self.wait(lambda: self.data.get("live_map"), "live mapper did not publish occupancy")
-        assert live.voxels, "empty live map"
+        assert live.voxel_count, "empty live map"
         started = self.call(self.begin, Trigger.Request())
         assert started.success, started.message
         last_attempt = 0
@@ -872,9 +873,6 @@ class LiveExplorationFixture(Fixture):
         assert 0.12 <= goal_distance <= 0.65, f"unexpected first exploration leg: {goal_distance:.3f} m"
         print(f"LIVE_EXPLORE: required displacement={goal_distance:.3f} m, "
               f"plan duration={stamp_ns(candidate.points[-1].time_from_start) / SECOND_NS:.2f} s", flush=True)
-        self.wait(lambda: self.mode(OFFBOARD) and self.confirm(OFFBOARD, since)
-                  and len(self.setpoints) > before, "PX4 did not enter confirmed Offboard on the live map")
-        print("LIVE_EXPLORE: PX4 confirmed Offboard and the adapter emitted trajectory setpoints", flush=True)
 
         def verify_motion_allowed():
             if self.inhibited_at is not None:
@@ -894,7 +892,8 @@ class LiveExplorationFixture(Fixture):
             if mission and state == ExplorationFeedback.REACHED and mission.detail == "observation pose reached":
                 return True
             verify_motion_allowed()
-            if current and current.target_id == goal.target_id and self.mode(OFFBOARD):
+            in_navigation_mode = self.mode(OFFBOARD) or (state == ExplorationFeedback.STARTED and self.mode(HOLD))
+            if current and current.target_id == goal.target_id and in_navigation_mode:
                 scope = current.map_revision, state
                 now = monotonic()
                 if last_feedback is None or scope != last_feedback[0] or now - last_feedback[1] >= 0.1:
@@ -905,6 +904,13 @@ class LiveExplorationFixture(Fixture):
             return False
 
         self.wait(lambda: acknowledge(ExplorationFeedback.STARTED), "explorer did not acknowledge active navigation")
+
+        def entered_offboard():
+            verify_motion_allowed()
+            return self.mode(OFFBOARD) and self.confirm(OFFBOARD, since) and len(self.setpoints) > before
+
+        self.wait(entered_offboard, "PX4 did not enter confirmed Offboard on the live map")
+        print("LIVE_EXPLORE: PX4 confirmed Offboard and the adapter emitted trajectory setpoints", flush=True)
 
         def arrival():
             verify_motion_allowed()
@@ -1144,7 +1150,9 @@ def verify(fixture, offboard_pid, check):
             fixture.explore()
         except RuntimeError:
             if fixture.inhibited_at is not None:
-                fixture.wait(lambda: fixture.mode(HOLD), "PX4 did not return to Hold after inhibition")
+                fixture.wait(lambda: fixture.mode(HOLD)
+                             or fixture.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED,
+                             "PX4 did not reach Hold or disarm after inhibition", timeout=120)
             if fixture.mode(HOLD):
                 fixture.land(timeout=120, **no_target)
                 print("LIVE_EXPLORE: landed and disarmed after withholding motion", flush=True)

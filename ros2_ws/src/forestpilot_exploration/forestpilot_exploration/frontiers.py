@@ -1,7 +1,7 @@
 """Detect, group and rank reachable observation poses for occupancy frontiers."""
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from heapq import nsmallest
 from itertools import product
@@ -26,7 +26,7 @@ class Observation:
     yaw: float
     path: tuple
     distance_m: float
-    gain: int
+    gain: int | None
 
 
 @dataclass(frozen=True)
@@ -166,11 +166,22 @@ def recover_path(snapshot, parents, start, goal):
     return route if route[0] == start else (start,) + route
 
 
-def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None):
+def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *, navigating=False):
     free = set(snapshot.indices(CellState.FREE))
     groups, faces = frontier_groups(snapshot, free)
     if not groups and snapshot.observed_count == prod(snapshot.size):
         return SearchResult(groups, completed=True, detail="all voxels in the bounded map have been observed")
+
+    distance_limit = settings.max_observation_distance_m
+    if navigating and distance_limit > 0 and preferred is not None and preferred.cell not in excluded:
+        target = preferred.path[-1]
+        distance = dist(start, target)
+        route = start, target
+        if (distance <= distance_limit and snapshot.center(preferred.cell) == target
+                and swept_clearance(snapshot, route, padding, settings.max_voxel_checks).code
+                == CheckClearance.Response.CLEAR):
+            observation = replace(preferred, path=route, distance_m=distance, gain=None)
+            return SearchResult(groups, observation=observation, detail="continuing the active observation pose")
 
     candidates = [group for group in groups if len(group.cells) >= settings.min_cluster_cells]
     if not candidates:
@@ -181,7 +192,6 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     candidates = nsmallest(settings.max_groups, candidates,
                            key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
 
-    distance_limit = settings.max_observation_distance_m
     allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded
                and (distance_limit == 0.0 or distances[cell] <= distance_limit)}
     retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]

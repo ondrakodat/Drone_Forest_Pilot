@@ -317,19 +317,22 @@ class FrontierExplorer(Node):
         if snapshot.observed_count > self.max_observed:
             self.max_observed = snapshot.observed_count
             self.last_progress = steady_now
-        if self.mission.state == State.NAVIGATING:
+        navigating = self.mission.state == State.NAVIGATING
+        if navigating:
             distance = dist(start, self.selection.path[-1])
             if distance < self.best_distance - self.progress_distance:
                 self.best_distance = distance
                 self.last_progress = steady_now
 
         preferred = self.selection if self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING) else None
-        result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred)
+        result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred,
+                                    navigating=navigating)
         steady_now = self.steady.now().nanoseconds
         if self.inputs(self.get_clock().now().nanoseconds, steady_now) is None:
             self.pause("map or localization expired during frontier search", True)
             return
-        self.unavailable = result.unavailable
+        if result.observation is None or result.observation.gain is not None:
+            self.unavailable = result.unavailable
         if result.completed:
             if self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING):
                 self.replan()
@@ -354,8 +357,10 @@ class FrontierExplorer(Node):
         self.selected_revision = snapshot.revision if goal else 0
         self.publish_plan(snapshot, result)
         detail = result.detail
-        if goal:
+        if goal and goal.gain is not None:
             detail += f" ({goal.distance_m:.2f} m, estimated gain {goal.gain} unknown cells)"
+        elif goal:
+            detail += f" ({goal.distance_m:.2f} m remaining)"
         self.publish_status(detail)
 
 

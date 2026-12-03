@@ -502,8 +502,10 @@ starts its navigation graph in a separate namespace. The compact RGB profile
 retains the depth and LiDAR geometry and lowers RGB from 1920 × 1080 to
 640 × 360. The probe looks for a reachable observation pose within 0.60 m of
 travel, an exact permission across two live map revisions and measured
-progress to the position and heading. The probe submits mission feedback from
-PX4 mode and odometry, and requests a mission pause after arrival. This run
+progress to the position and heading. The probe submits `STARTED` after
+the adapter accepts priming for the selected goal. It checks for confirmed
+Offboard before measuring flight, submits `REACHED` after measured arrival,
+and requests a mission pause. This run
 uses the standard 200 ms permission lease and 1 s map freshness limit. The
 fixture gives the timed candidate a separate 30 s age cap to accommodate
 slower headless simulation. The candidate's own execution window still

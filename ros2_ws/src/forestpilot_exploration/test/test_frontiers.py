@@ -6,7 +6,7 @@ from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.snapshot import CellState, OccupancySnapshot
 from forestpilot_safety.collision import swept_clearance
 
-from forestpilot_exploration.frontiers import SearchSettings, choose_observation, frontier_groups, gain_from
+from forestpilot_exploration.frontiers import Observation, SearchSettings, choose_observation, frontier_groups, gain_from
 
 
 def corridor(*, observed=False, wall=False):
@@ -71,6 +71,20 @@ def test_observation_distance_limit_covers_the_path_from_the_current_pose():
     assert nearby.observation.distance_m == pytest.approx(0.25)
     too_short = SearchSettings(max_observation_distance_m=0.1, **options)
     assert choose_observation(snapshot, start, 0.74, too_short, preferred=nearby.observation).observation is None
+
+
+def test_started_bounded_observation_keeps_its_pose_only_while_the_remaining_route_is_clear():
+    snapshot = corridor()
+    start = (2.5, 3.5, 3.5)
+    target = (4.5, 3.5, 3.5)
+    selected = Observation((4, 3, 3), (7.5, 3.5, 3.5), 0.37, (start, target), 2.0, 3)
+    settings = SearchSettings(sensor_range_m=0.1, max_observation_distance_m=3.0)
+    assert choose_observation(snapshot, start, 0.74, settings, preferred=selected).observation is None
+    active = choose_observation(snapshot, start, 0.74, settings, preferred=selected, navigating=True).observation
+    assert active is not None and active.path[-1] == target and active.yaw == selected.yaw
+    assert active.gain is None
+    blocked = choose_observation(corridor(wall=True), start, 0.74, settings, preferred=selected, navigating=True)
+    assert blocked.observation is None
 
 
 def test_completion_requires_observation_of_the_full_bounded_grid():

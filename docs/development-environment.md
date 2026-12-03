@@ -695,6 +695,17 @@ A second run selected a 0.263 m leg, confirmed Offboard and recorded
 0.032 m of displacement before inhibition. The supervisor reported that
 the new revision could not be revalidated within the previous lease.
 
+After native decoding and the pending Offboard fix, a warehouse run
+confirmed Offboard for a 0.246 m leg. It reached 0.081 m of displacement
+before the explorer selected a new target and withdrew the prior plan.
+The short-leg continuity check keeps a started goal while its remaining
+direct swept route stays observed free and within the configured limit.
+With that check enabled, a 0.214 m test leg kept the original target and
+accepted eight live map renewals after Offboard confirmation. The adapter
+inhibited after 0.052 m of displacement when the ROS clock failed to advance
+for more than the 200 ms permission lifetime. The probe observed Hold,
+landing and disarm.
+
 Arrival at a live observation pose and the effect of a new obstacle detected
 by live sensors remain pending. The separate `planner-revalidate` run
 exercises a blocked corridor using a synthetic occupancy revision.

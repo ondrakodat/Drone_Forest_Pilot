@@ -44,6 +44,15 @@ disables the limit. Withdraw goals when their view or route fails validation.
 Reached or reported-blocked observation cells are excluded until the
 occupancy contents change.
 
+With a positive travel limit, a consumer can reserve a selected short
+leg by reporting `STARTED`. Subsequent snapshots can keep the same target
+position and heading if the remaining direct route fits the limit and its
+entire padded sweep is still observed free. This continuity keeps a short
+approach consistent while its frontier changes as observations arrive.
+If the sweep fails, normal frontier selection and withdrawal rules apply.
+The timed planner and independent clearance continue to check each exact
+candidate and occupancy revision.
+
 ## Mission lifecycle
 
 | State | Legal successors |
