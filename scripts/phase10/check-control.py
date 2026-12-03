@@ -305,7 +305,9 @@ class Fixture:
             return None
 
         for _ in range(5):
-            last_attempt = self.wait(fresh_permission, "no current permission before the Offboard request", timeout=4)
+            last_attempt = fresh_permission() or self.wait(
+                fresh_permission, "no current permission before the Offboard request", timeout=4,
+            )
             response = self.call(self.start, Trigger.Request())
             if response.success:
                 break
@@ -369,6 +371,7 @@ class FollowFixture(Fixture):
             OccupancyGrid3D, scope + "mapping/occupancy", RETAINED,
         )
         self.target_origin = None
+        self.target_initial_distance = 3.1
         self.target_travel = 0.55
         self.motion_started = None
         self.goal_withdrawn_at = None
@@ -398,7 +401,8 @@ class FollowFixture(Fixture):
             x, y, z = self.target_origin
             self.tracks.publish(TrackedTarget(
                 header=header, target_id=7, valid=True,
-                position=Point(x=x + 3.1 + min(self.target_travel, max(0.0, elapsed) * 0.65), y=y, z=z),
+                position=Point(x=x + self.target_initial_distance + min(self.target_travel, max(0.0, elapsed) * 0.65),
+                               y=y, z=z),
             ))
 
     def follow(self):
@@ -507,6 +511,8 @@ class HandoffFixture(Fixture):
 class PlannerFollowFixture(FollowFixture):
     def __init__(self, node, gcs):
         super().__init__(node, gcs, scope=BASE)
+        # Exercise handoff after a full initial step, with stand-off transitions covered separately.
+        self.target_initial_distance = 3.55
         self.target_travel = 1.1
         self.generated = {}
         node.create_subscription(TrajectoryCandidate, BASE + "planning/successor",
@@ -545,9 +551,17 @@ class PlannerFollowFixture(FollowFixture):
 
         def first_candidate():
             message = self.data.get("follow_candidate")
-            return message if message and message.trajectory_id and message.map_revision == self.revision else None
+            lease = self.data.get("permission")
+            now = stamp_ns(self.header().stamp)
+            if (message and message.trajectory_id and message.map_revision == self.revision
+                    and lease and lease.granted and lease.trajectory_id == message.trajectory_id
+                    and lease.map_revision == message.map_revision
+                    and 0 < stamp_ns(lease.header.stamp) <= now
+                    and now + 20_000_000 < stamp_ns(lease.expires_at)):
+                return message
+            return None
 
-        first = self.wait(first_candidate, "planner did not generate the initial follow leg")
+        first = self.wait(first_candidate, "planner and supervisor did not agree on an authorized initial follow leg")
         self.identity = first.trajectory_id
         self.enter()
         modes_since = len(self.mode_changes)
