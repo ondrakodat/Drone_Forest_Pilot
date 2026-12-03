@@ -57,8 +57,10 @@ occupancy revision.
   revokes authority. A successful check changes only the bound map revision
   and preserves the candidate identity, samples and timing. The supervisor
   checks the independent reply on receipt. The adapter can accept the new
-  binding in armed Hold or confirmed, owned Offboard while the previous
-  lease is still valid. Trajectory setpoints start after Offboard confirmation.
+  binding in armed Hold or owned Offboard while the previous lease is
+  still valid. This includes Offboard telemetry received ahead of the
+  associated pending command reply. Trajectory setpoints require both the
+  successful reply and matching mode telemetry.
 
 ## Consequences
 

@@ -475,6 +475,13 @@ Offboard. The probe adds an occupied voxel at the planned endpoint and
 checks that the revision cannot renew permission, setpoints stop and
 PX4 confirms Hold, lands and disarms.
 
+Run `pending-offboard-map` in the same isolated `open` scenario to exercise
+the other order of confirmation messages. The test forwards the Offboard
+command to PX4, holds the successful service reply and waits for Offboard
+telemetry. It publishes a harmless revision and requires independently
+renewed permission to bind while the reply is held. Motion starts only
+after release of the reply.
+
 ## Exercise a live exploration leg
 
 Run the warehouse probe in a fresh isolated Compose instance with normal

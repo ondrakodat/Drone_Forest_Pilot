@@ -31,21 +31,26 @@ report_period=0.1
 fixture_age=20.0
 battery_age=10.0
 clearance_remap=()
+command_remap=()
 map_remap=()
 navigation_inputs='[imu]'
 if [[ $check == handoff || $check == pending-map || $check == planner-* || $check == live-explore ]]; then
     handoff=true
 fi
-if [[ $check == pending-map || $check == priming-map || $check == planner-* ]]; then
+if [[ $check == pending-map || $check == priming-map || $check == pending-offboard-map || $check == planner-* ]]; then
     fixture_age=30.0
 fi
-if [[ $check == planner-revalidate || $check == pending-map || $check == priming-map || $check == live-explore ]]; then
+if [[ $check == planner-revalidate || $check == pending-map || $check == priming-map ||
+      $check == pending-offboard-map || $check == live-explore ]]; then
     revalidate=true
     report_period=0.05
 fi
 if [[ $check == pending-map ]]; then
     clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
     battery_age=$fixture_age
+fi
+if [[ $check == pending-offboard-map ]]; then
+    command_remap=(-r /fmu/vehicle_command:=/forestpilot/verification/vehicle/command_proxy)
 fi
 if [[ $check == live-* ]]; then
     map_remap=(-r mapping/occupancy:=/forestpilot/mapping/occupancy)
@@ -71,7 +76,7 @@ pids+=("$!")
 "$safety/clearance_server" "${shared[@]}" "${clearance_remap[@]}" "${map_remap[@]}" \
     -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
-"$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" -p "allow_handoff:=$handoff" \
+"$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" "${command_remap[@]}" -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" >"$logs/offboard.log" 2>&1 &
 offboard=$!
 pids+=("$offboard")

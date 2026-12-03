@@ -15,7 +15,7 @@ from time import monotonic, monotonic_ns
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Point, Pose, Quaternion, Vector3
 from nav_msgs.msg import Odometry
-from px4_msgs.msg import TrajectorySetpoint, VehicleCommand, VehicleCommandAck, VehicleStatus
+from px4_msgs.msg import TrajectorySetpoint, VehicleCommand, VehicleCommandAck, VehicleLocalPosition, VehicleStatus
 from px4_msgs.srv import VehicleCommand as CommandService
 import rclpy
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -36,7 +36,7 @@ from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
-from forestpilot_px4.telemetry import STATUS_TOPIC
+from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
 from forestpilot_sensors.points import read_xyz
 
@@ -718,6 +718,71 @@ class PendingMapFixture(HandoffFixture):
         self.report_timing(withdrawn_at)
 
 
+class PendingOffboardMapFixture(Fixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.offboard_reply = None
+        self.release_reply = Future()
+        group = ReentrantCallbackGroup()
+        node.create_service(CommandService, BASE + "vehicle/command_proxy", self.forward_command,
+                            callback_group=group)
+        node.create_subscription(VehicleLocalPosition, versioned("/fmu/out/vehicle_local_position", VehicleLocalPosition),
+                                 lambda msg: self.data.update(px4_local=msg), qos_profile_sensor_data)
+
+    async def forward_command(self, request, response):
+        if not self.px4.service_is_ready():
+            return response
+        response = await self.px4.call_async(request)
+        command = request.request
+        if command.command == VehicleCommand.VEHICLE_CMD_DO_SET_MODE and command.param2 == 6.0:
+            assert response.reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, response.reply
+            self.offboard_reply = response
+            await self.release_reply
+        return response
+
+    def revalidate_before_offboard_ack(self):
+        def ready_position():
+            local = self.data.get("px4_local")
+            return (local and local.xy_valid and local.z_valid and local.v_xy_valid and local.v_z_valid
+                    and local.heading_good_for_control and self.mode(HOLD) and self.stationary())
+
+        self.wait(ready_position, "PX4 did not report a valid stationary local position for priming")
+        initial = self.candidate(0.35, settle_ns=3 * SECOND_NS)
+        since = len(self.events)
+        self.start_priming()
+        try:
+            self.wait(lambda: self.offboard_reply is not None and self.mode(OFFBOARD),
+                      "PX4 did not report Offboard with its accepted service reply held")
+            observed = monotonic()
+            self.wait(lambda: monotonic() - observed >= 0.12, "observe Offboard before releasing the reply")
+            assert not self.confirm(OFFBOARD, since) and not self.setpoints
+            revised = self.corridor((11, 11, 0))
+            published = monotonic_ns()
+            self.map.publish(revised)
+
+            def bound_while_pending():
+                return self.mode(OFFBOARD) and any(
+                    event["outcome"] == "map_revalidated" and event["request_id"] == str(revised.revision)
+                    for event, _ in self.events[since:]
+                )
+
+            self.wait(bound_while_pending, "renewed revision was not bound with the Offboard reply held", timeout=2)
+            assert not self.confirm(OFFBOARD, since) and not self.setpoints, "setpoints preceded mode acknowledgement"
+            print(f"PENDING_OFFBOARD_MAP: revision={revised.revision} "
+                  f"publish_to_binding_ms={(monotonic_ns() - published) / 1e6:.2f}", flush=True)
+        finally:
+            self.release_reply.set_result(None)
+
+        self.wait(lambda: self.confirm(OFFBOARD, since) and self.setpoints,
+                  "mode acknowledgement did not release setpoints")
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.18,
+                  "PX4 did not move on the rebound trajectory")
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        self.withdraw()
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "PX4 did not confirm Hold after withdrawal")
+        print("PASS: pending Offboard bound a new revision and waited for acknowledgment before movement", flush=True)
+
+
 class LiveExplorationFixture(Fixture):
     def __init__(self, node, gcs):
         super().__init__(node, gcs)
@@ -1086,6 +1151,8 @@ def verify(fixture, offboard_pid, check):
             raise
     elif check == "priming-map":
         fixture.revalidate_during_priming()
+    elif check == "pending-offboard-map":
+        fixture.revalidate_before_offboard_ack()
     elif check == "pending-map":
         fixture.interrupt_handoff()
     elif check.startswith("planner-"):
@@ -1106,7 +1173,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
                                           "planner-revalidate", "pending-map", "priming-map", "live-envelope",
-                                          "live-explore"])
+                                          "pending-offboard-map", "live-explore"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -1118,6 +1185,7 @@ def main():
             gcs.bind(("127.0.0.1", 14550))
             fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
+                       "pending-offboard-map": PendingOffboardMapFixture,
                        "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture}.get(
                 args.check, Fixture,
             )

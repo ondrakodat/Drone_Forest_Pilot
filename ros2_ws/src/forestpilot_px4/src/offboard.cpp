@@ -336,7 +336,10 @@ private:
 
   bool map_binding_mode(const Status & status) const
   {
-    return status.nav_state == kHold || (owns_mode_ && status.nav_state == kOffboard && !pending_);
+    // PX4 can report Offboard before its command reply arrives. Only the binding may advance.
+    return status.nav_state == kHold ||
+           (session_ && owns_mode_ && status.nav_state == kOffboard &&
+           (!pending_ || (pending_->mode == kOffboard && pending_->identity == session_->identity)));
   }
 
   void try_map_rebind(int64_t tick, int64_t steady)

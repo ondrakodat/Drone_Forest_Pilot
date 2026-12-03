@@ -628,6 +628,20 @@ across 60 calls in ROS 2 Jazzy Docker, down from 4.370 ms. The path charged
 result code, detail and charged count while varying path geometry, map
 contents, padding and voxel budgets.
 
+### Map update before the Offboard command reply
+
+The warehouse trace on 2026-12-03 showed fresh permission for a new map
+revision on the same trajectory while the PX4 mode command was pending.
+The adapter still held the earlier revision and stopped when that lease
+expired. The `pending-offboard-map` regression forwards the real command
+to PX4, holds its successful service response and waits for Offboard mode
+telemetry before publishing a harmless occupancy change. With the fix,
+the adapter bound independently renewed permission in 17.97 ms. It emitted
+no trajectory setpoints until the fixture released the command response.
+PX4 then confirmed Offboard, moved more than 0.18 m, confirmed Hold after
+withdrawal, landed and disarmed.
+[Repeat the pending Offboard check](../simulation/README.md#verify-map-revalidation-during-follow)
+
 ## Map update during a pending successor
 
 On 2026-12-02, the `pending-map` PX4 SITL fixture held the real clearance
