@@ -836,6 +836,8 @@ class LiveExplorationFixture(Fixture):
         if (all((live, goal, candidate, status, lease)) and goal.target_id and candidate.points
                 and status.state == NavigationStatus.CANDIDATE_READY
                 and dist(xyz(candidate.points[-1].pose.position), xyz(goal.goal.pose.position)) < 0.01
+                and self.heading_error(self.yaw(candidate.points[-1].pose.orientation),
+                                       self.yaw(goal.goal.pose.orientation)) < 0.01
                 and candidate.trajectory_id == status.trajectory_id == lease.trajectory_id
                 and live.revision == goal.map_revision == status.map_revision == lease.map_revision
                 and lease.granted and after_stamp < stamp_ns(lease.header.stamp) <= now
@@ -852,6 +854,11 @@ class LiveExplorationFixture(Fixture):
     @staticmethod
     def yaw(q):
         return atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+    @staticmethod
+    def heading_error(current, desired):
+        error = current - desired
+        return abs(atan2(sin(error), cos(error)))
 
     def explore(self, *, block_with_obstacle=False):
         live = self.wait(lambda: self.data.get("live_map"), "live mapper did not publish occupancy")
@@ -929,19 +936,29 @@ class LiveExplorationFixture(Fixture):
             self.check_sensed_obstacle(candidate, before)
             return
 
-        def arrival():
-            verify_motion_allowed()
+        def pose_errors():
             pose = self.data["odometry"].pose.pose
             position = xyz(pose.position)
-            error = self.yaw(pose.orientation) - target_yaw
-            return (self.mode(OFFBOARD) and dist(initial, position) >= 0.6 * goal_distance
-                    and dist(position, target) <= 0.10 and abs(atan2(sin(error), cos(error))) <= 0.20)
+            heading_error = self.heading_error(self.yaw(pose.orientation), target_yaw)
+            return dist(initial, position), dist(position, target), heading_error
 
-        self.wait(arrival, "PX4 did not move to the selected observation pose and heading", timeout=45)
-        moved = dist(initial, xyz(self.data["odometry"].pose.pose.position))
+        def arrival():
+            verify_motion_allowed()
+            moved, position_error, heading_error = pose_errors()
+            return (self.mode(OFFBOARD) and moved >= 0.6 * goal_distance
+                    and position_error <= 0.10 and heading_error <= 0.20)
+
+        try:
+            self.wait(arrival, "PX4 did not move to the selected observation pose and heading", timeout=45)
+        except RuntimeError:
+            _, position_error, heading_error = pose_errors()
+            print(f"LIVE_EXPLORE: position error={position_error:.3f} m, heading error={heading_error:.3f} rad", flush=True)
+            raise
+        moved, final_error, heading_error = pose_errors()
         since_event, since_ack = len(self.events), len(self.acknowledgements)
         self.wait(lambda: acknowledge(ExplorationFeedback.REACHED), "explorer did not acknowledge measured arrival")
-        print(f"PASS: live map selected a frontier, PX4 moved {moved:.3f} m and the explorer recorded arrival", flush=True)
+        print(f"PASS: live map selected a frontier, PX4 moved {moved:.3f} m and the explorer recorded arrival "
+              f"(position error={final_error:.3f} m, heading error={heading_error:.3f} rad)", flush=True)
         paused = self.call(self.pause_exploration, Trigger.Request())
         assert paused.success, paused.message
         self.wait(lambda: self.confirmed_hold(since_event, since_ack),

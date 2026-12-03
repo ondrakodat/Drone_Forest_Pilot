@@ -495,17 +495,18 @@ comes from the warehouse depth camera and upper panoramic LiDAR.
 
 ```bash
 FOREST_SCENARIO=warehouse FORESTPILOT_MAPPING_LIDAR=1 FORESTPILOT_LIDAR_SCAN=panoramic-upper \
-  FORESTPILOT_MAPPING_PERIOD_SEC=0.63 FORESTPILOT_SITL_SENSOR_ONLY=1 FORESTPILOT_SITL_COMPACT_RGB=1 \
+  FORESTPILOT_MAPPING_PERIOD_SEC=0.63 FORESTPILOT_SITL_SENSOR_ONLY=1 FORESTPILOT_SITL_LOW_LOAD=1 \
   docker compose -f simulation/compose.yaml up -d
 docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh live-explore
 docker compose -f simulation/compose.yaml down
 ```
 
 The sensor-only option leaves the live inputs and map running while the probe
-starts its navigation graph in a separate namespace. The compact RGB profile
-keeps the depth and LiDAR settings and runs the RGB camera at 640 × 360 and
-15 Hz. Separate bridges carry clock, IMU and odometry streams and camera and
-LiDAR streams. The probe looks for a reachable observation pose within 0.60 m of
+starts its navigation graph in a separate namespace. The low-load profile
+runs Gazebo at a target real-time factor of 0.5, sets depth to 320 × 240 and
+disables RGB rendering and shadows. LiDAR remains enabled at its configured
+scan and update rate. Separate bridges carry clock, IMU and odometry streams
+and camera and LiDAR streams. The probe looks for a reachable observation pose within 0.60 m of
 travel, an exact permission across two live map revisions and measured
 progress to the position and heading. The probe submits `STARTED` after
 the adapter accepts priming for the selected goal. It checks for confirmed
@@ -519,8 +520,11 @@ bounds its permission.
 
 ## Verify Hold after a sensor-detected obstacle
 
-Start a fresh warehouse instance with the same profile as the live
-exploration leg. Run the separate obstacle probe in place of
+Start a fresh warehouse instance with the same map and graph options
+as the live exploration leg. For the recorded obstacle profile, set
+`FORESTPILOT_SITL_COMPACT_RGB=1` in place of `FORESTPILOT_SITL_LOW_LOAD=1`.
+This preserves the original depth and LiDAR settings and renders RGB at
+640 × 360 and 15 Hz. Run the separate obstacle probe in place of
 `live-explore`.
 
 ```bash

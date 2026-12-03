@@ -734,10 +734,38 @@ stamp remained unchanged. The recorder measured 820.17 ms between advancing
 clock messages around inhibition. The earlier 200 ms lease expired and
 the adapter stopped. PX4 confirmed Hold, landed and disarmed.
 
-Arrival at a live observation pose remains pending. In a further run PX4
-reported Offboard and accepted six map renewals while the command was
-pending. Both paired service replies missed the original deadline, and
-the adapter withheld trajectory setpoints.
+In a further run PX4 reported Offboard and accepted six map renewals
+while the command was pending. Both paired service replies missed the
+original deadline, and the adapter withheld trajectory setpoints. A
+run at 5 Hz RGB moved 0.046 m before an 835.83 ms gap in the simulated
+clock. At half-speed physics with RGB and shadows disabled, the X500
+moved 0.212 m before the full-resolution depth input expired.
+
+### Arrival at a live observation pose
+
+The low-load warehouse run used a 320 × 240 depth stream, the upper
+panoramic LiDAR and a real-time factor of 0.5. RGB rendering and shadows
+were disabled. The explorer selected a 0.280 m leg from the fused map
+and PX4 accepted thirteen live map renewals after confirming Offboard.
+The X500 moved 0.186 m, reached the 0.10 m position tolerance and had
+0.073 rad of heading error. The explorer accepted measured arrival
+4.364 s of simulation time after Offboard confirmation, or 8.93 s of
+wall time. It then paused, and PX4 confirmed Hold, landed and disarmed.
+The 200 ms lease, sensor watchdogs and independent clearance were in
+effect throughout the test.
+
+A rerun of the repository profile accepted 32 renewals in Offboard and
+moved 0.269 m on a 0.300 m leg. The candidate's execution window ended
+before the probe received confirmed arrival. PX4 returned to Hold,
+landed and disarmed.
+
+A second run of the repository profile confirmed arrival on a 0.287 m
+leg. PX4 moved 0.232 m and accepted 20 map renewals in Offboard. When
+the probe confirmed arrival, the position error was 0.064 m and the
+heading error was 0.199 rad. This took 6.510 s of simulation time after
+Offboard confirmation, or 13.34 s wall time. PX4 then held, landed and
+disarmed. Arrival succeeded in two of the three runs with the low-load
+camera and simulation settings.
 [Repeat the warehouse exploration probe](../simulation/README.md#exercise-a-live-exploration-leg)
 
 ### Sensor-detected obstacle in PX4 SITL

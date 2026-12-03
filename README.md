@@ -34,6 +34,14 @@ ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
 
 [Run the live mapping check and open the RViz view](simulation/README.md#verify-and-view-the-3d-occupancy-map)
 
+### Obstacle detected during Offboard
+
+![Two horizontal slices of recorded warehouse occupancy. One highlighted voxel at each height changes from free to occupied after Gazebo inserts a box.](docs/media/warehouse-obstacle-live-map.png)
+
+The slices show two successive live revisions from the same flight. The
+newly occupied cells intersected the padded stopping envelope, and PX4
+confirmed Hold. [Test and timing details](docs/development-environment.md#sensor-detected-obstacle-in-px4-sitl)
+
 ## Onboard camera replay
 
 ![Onboard RGB replay from the X500's forward camera during simulated takeoff, hover and landing in the warehouse. The overlay displays the simulation time and odometry altitude.](docs/media/warehouse-fpv.gif)
@@ -59,7 +67,7 @@ and ended with landing and disarm.
 | Timed trajectory clearance | Median fell from 4.370 to 1.261 ms for a short path with stationary windows. All 600 comparison cases returned identical results and voxel-budget counts. |
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
-| Live warehouse exploration probe | PX4 confirmed Offboard for a 0.290 m observation leg, accepted five map renewals in flight and moved 0.102 m. An 820 ms gap in the simulation clock exhausted the permission. PX4 confirmed Hold, landed and disarmed. |
+| Live warehouse exploration probe | Two of three low-load runs confirmed arrival at an observation pose selected from the live map. The latest moved 0.232 m, accepted 20 renewals in Offboard and reached 0.064 m position error and 0.199 rad heading error. All three returned to Hold, landed and disarmed. |
 | Obstacle detected by live warehouse sensors | After PX4 confirmed Offboard, a box spawned in Gazebo turned two free voxels in the flight envelope into occupied voxels. The supervisor rejected the occupied stopping envelope. The adapter stopped 348.88 ms after the spawn request and PX4 confirmed Hold, landed and disarmed. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
