@@ -470,8 +470,10 @@ never granted permission or used by the adapter.
 Run `priming-map` in a fresh `open` instance to change the map revision
 after the adapter accepts an Offboard start request. The test requires an
 independently renewed permission while PX4 is still in Hold, verifies that
-no trajectory setpoints were emitted in Hold, then checks movement,
-revocation, landing and disarm.
+no trajectory setpoints were emitted in Hold, then verifies movement in
+Offboard. The probe adds an occupied voxel at the planned endpoint and
+checks that the revision cannot renew permission, setpoints stop and
+PX4 confirms Hold, lands and disarms.
 
 ## Exercise a live exploration leg
 

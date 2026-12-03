@@ -601,15 +601,21 @@ The `priming-map` fixture renews the permission for a stationary candidate
 in PX4 Hold after an Offboard start request. In the 2026-12-03 runs, the
 adapter bound the independently cleared map revision 82.41 ms, 134.76 ms and
 88.60 ms after publication. The first trajectory setpoint followed
-confirmed Offboard, and the X500 moved more than 0.18 m. Withdrawing
-the candidate brought it back to Hold before landing and disarm.
+confirmed Offboard, and the X500 moved more than 0.18 m. The final fixture
+exercise bound the clear revision in 23.52 ms and inserted an occupied voxel
+after movement started. The adapter stopped setpoints in 18.77 ms with
+zero late setpoints. PX4 confirmed Hold, landed and disarmed.
 
 The 2026-12-03 `planner-revalidate` run renewed two clear revisions in
 118.21 ms and 117.13 ms. The two legs moved the X500 0.39 m. An occupied
 revision inhibited the adapter in 30.40 ms, with one setpoint observed
 before inhibition. The separate `pending-map` run rejected the obsolete
 proposal and inhibited its replacement in 2.37 ms after withdrawal, with
-zero late setpoints. Both runs ended in Hold, landing and disarm.
+zero late setpoints. Both runs ended in Hold, landing and disarm. The
+final `pending-map` rerun also passed, with inhibition in 1.68 ms and zero
+late setpoints. Two later `planner-revalidate` attempts ended before the
+blocked update. One timed out waiting for a successor and the other lost
+PX4 telemetry while in Hold.
 
 ### Timed trajectory clearance latency
 

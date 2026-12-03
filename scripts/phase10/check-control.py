@@ -343,10 +343,19 @@ class Fixture:
                   "PX4 did not enter confirmed Offboard after the revision change")
         self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.18,
                   "renewed candidate did not move PX4")
+        endpoint = self.plan.points[-1].pose.position
+        occupied = OccupancySnapshot(revised).point_index(xyz(endpoint))
+        assert occupied is not None, "controlled endpoint is outside the occupancy fixture"
+        blocked = self.corridor(occupied)
         since_event, since_ack = len(self.events), len(self.acknowledgements)
-        self.withdraw()
-        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "withdrawal did not return PX4 to Hold")
-        print("PASS: exact renewed lease allowed motion only after confirmed Offboard", flush=True)
+        published = monotonic_ns()
+        self.map.publish(blocked)
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "blocked revision did not return PX4 to Hold")
+        assert not any(event["outcome"] == "map_revalidated" and event["request_id"] == str(blocked.revision)
+                       for event, _ in self.events[since_event:])
+        self.report_timing(published)
+        self.plan = None
+        print("PASS: motion started after confirmed Offboard and a blocked revision returned PX4 to Hold", flush=True)
 
     def withdraw(self):
         self.plan = None

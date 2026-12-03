@@ -60,8 +60,8 @@ and ended with landing and disarm.
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | The explorer chose a 0.265 m observation leg from the live map. PX4 confirmed Offboard and moved 0.063 m before the adapter lost matching permission. PX4 confirmed Hold, landed and disarmed. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
-| Map update while preparing Offboard | In the controlled corridor, the adapter bound the independently cleared map revision in 88.60 ms while PX4 was in Hold. The X500 moved after PX4 confirmed Offboard, then returned to Hold, landed and disarmed. |
-| Controlled PX4 follow and map handoff | Two planner-generated legs moved the X500 0.39 m. A blocked map revision inhibited the adapter in 30.40 ms. One setpoint was observed before inhibition. PX4 confirmed Hold, landed and disarmed. The delayed-clearance fixture rejected the obsolete candidate. |
+| Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 23.52 ms. A later blocked revision inhibited setpoints in 18.77 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
+| Controlled PX4 follow and map handoff | A passing two-leg run moved the X500 0.39 m. Two reruns ended before the blocked update because handoff or PX4 telemetry expired. The separate delayed-clearance fixture rejected the obsolete candidate. |
 
 [Detailed verification and timings](docs/development-environment.md#voxel-ray-traversal-timing) ·
 [Live warehouse and forest runs](docs/development-environment.md#panoramic-lidar-coverage-by-direction) ·
