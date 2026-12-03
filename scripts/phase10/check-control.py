@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from copy import deepcopy
 from itertools import product
-from math import ceil, dist, floor, hypot
+from math import atan2, ceil, cos, dist, floor, hypot, sin
 import os
 import signal
 import socket
@@ -24,7 +24,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from rclpy.time import Time
 from rclpy.task import Future
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import BatteryState
+from sensor_msgs.msg import BatteryState, PointCloud2
 from std_msgs.msg import Header
 from std_srvs.srv import Trigger
 
@@ -36,6 +36,8 @@ from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC
+from forestpilot_sensors.lidar import filter_xyz
+from forestpilot_sensors.points import read_xyz
 
 BASE = "/forestpilot/verification/"
 FOLLOW = "/forestpilot/follow_check/"
@@ -196,7 +198,7 @@ class Fixture:
                 self.px4.remove_pending_request(future)
                 future.cancel()
 
-    def land(self, **fields):
+    def land(self, *, timeout=60, **fields):
         landing = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
         status = self.data["px4"]
         if status.arming_state == VehicleStatus.ARMING_STATE_DISARMED:
@@ -218,7 +220,7 @@ class Fixture:
             return entered and self.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED
 
         try:
-            self.wait(disarmed_after_landing, "SITL did not confirm landing and disarm", timeout=60)
+            self.wait(disarmed_after_landing, "SITL did not confirm landing and disarm", timeout=timeout)
         finally:
             if future is not None and not future.done():
                 self.px4.remove_pending_request(future)
@@ -656,21 +658,51 @@ class PendingMapFixture(HandoffFixture):
 
 
 class LiveEnvelopeFixture(FollowFixture):
+    SECTORS = (("front", "rear"), ("left", "right"), ("above", "below"))
+
     def __init__(self, node, gcs):
         super().__init__(node, gcs, scope=BASE)
         node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy",
                                  lambda msg: self.data.update(live_map=msg), RETAINED)
         node.create_subscription(DiagnosticArray, "/forestpilot/mapping/diagnostics", self.record_mapping, 5)
-        self.granted = False
+        node.create_subscription(DiagnosticArray, BASE + "follow/diagnostics",
+                                 lambda msg: self.data.update(follow_diagnostic=msg), RETAINED)
+        node.create_subscription(NavigationStatus, BASE + "planning/status",
+                                 lambda msg: self.data.update(planner_status=msg), RETAINED)
+        if os.environ.get("FORESTPILOT_MAPPING_LIDAR") == "1":
+            node.create_subscription(PointCloud2, "/forestpilot/input/lidar/points",
+                                     lambda msg: self.data.update(live_lidar=msg), qos_profile_sensor_data)
+        self.granted = set()
         node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_grant, 5)
 
     def record_grant(self, lease):
-        self.granted |= lease.granted
+        if lease.granted:
+            self.granted.add((lease.trajectory_id, lease.map_revision))
 
     def record_mapping(self, message):
         if message.status:
             values = {item.key: item.value for item in message.status[0].values}
             self.data["map_metrics"] = (int(values["revision"]), values)
+
+    def count_hover(self, snapshot, pose, radius, sectors):
+        """Tally padded hover cells by heading and their dominant displacement."""
+        origin = xyz(pose.position)
+        start = snapshot.grid_point(origin)
+        radius /= snapshot.resolution
+        indices = (range(floor(axis - radius), floor(axis + radius) + 1) for axis in start)
+        q = pose.orientation
+        yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        c, s = cos(yaw), sin(yaw)
+        counts = Counter()
+        for index in product(*indices):
+            state = snapshot.cell_state(index).name
+            counts[state] += 1
+            dx, dy, dz = (center - position for center, position in zip(snapshot.center(index), origin))
+            offsets = (c * dx + s * dy, -s * dx + c * dy, dz)
+            axis = max(range(3), key=lambda direction: abs(offsets[direction]))
+            positive, negative = self.SECTORS[axis]
+            sectors[negative if offsets[axis] < 0 else positive][state] += 1
+        return counts
 
     def check_live_envelope(self):
         self.target_origin = xyz(self.data["odometry"].pose.pose.position)
@@ -679,8 +711,14 @@ class LiveEnvelopeFixture(FollowFixture):
         classifications = Counter()
         sources = Counter()
         hover_counts = []
+        hover_offsets = []
+        sectors = {name: Counter() for pair in self.SECTORS for name in pair}
+        rear_returns = []
+        close_down_returns = []
         ray_timings = []
+        gates = {"follow": Counter(), "planner": Counter(), "safety": Counter()}
         latest = 0
+        since_mode = len(self.mode_changes)
 
         def fresh_map():
             message = self.data.get("live_map")
@@ -698,16 +736,28 @@ class LiveEnvelopeFixture(FollowFixture):
             lidar = int(metrics.get("lidar_clouds", "0"))
             sources.update(depth=depth, lidar=lidar, fused=bool(depth and lidar))
             ray_timings.append(float(metrics["ray_update_ms"]))
+            follow = self.data.get("follow_diagnostic")
+            planner = self.data.get("planner_status")
+            permission = self.data.get("permission")
+            gates["follow"][follow.status[0].message if follow and follow.status else "no report"] += 1
+            gates["planner"][planner.detail if planner else "no report"] += 1
+            gates["safety"][permission.detail if permission else "no report"] += 1
             snapshot = OccupancySnapshot(message)
-            origin = xyz(self.data["odometry"].pose.pose.position)
+            pose = self.data["odometry"].pose.pose
+            origin = xyz(pose.position)
+            hover_offsets.append(hypot(origin[0], origin[1]))
             destination = (origin[0] + 0.30, origin[1], origin[2])
             result = swept_clearance(snapshot, (origin, destination), padding, 200_000)
             classifications[result.code] += 1
-            start = snapshot.grid_point(origin)
-            radius = padding / snapshot.resolution
-            ranges = (range(floor(axis - radius), floor(axis + radius) + 1) for axis in start)
-            counts = Counter(snapshot.cell_state(index).name for index in product(*ranges))
+            counts = self.count_hover(snapshot, pose, padding, sectors)
             hover_counts.append((counts["FREE"], sum(counts.values()), counts["UNKNOWN"]))
+            scan = self.data.get("live_lidar")
+            if scan is not None and 0 <= stamp_ns(self.header().stamp) - stamp_ns(scan.header.stamp) <= 500_000_000:
+                assert scan.header.frame_id == "lidar_link", "LiDAR cloud has an unexpected acquisition frame"
+                points = filter_xyz(read_xyz(scan), 0.2, 20.0, stride=1)
+                rear_returns.append(int((points[:, 0] < 0).sum()))
+                close_down = (points[:, 2] < 0) & ((points * points).sum(axis=1) < 0.65**2)
+                close_down_returns.append(int(close_down.sum()))
 
         summary = ", ".join(f"{name.lower()}={classifications[code]}" for name, code in (
             ("CLEAR", CheckClearance.Response.CLEAR), ("OCCUPIED", CheckClearance.Response.OCCUPIED),
@@ -719,14 +769,31 @@ class LiveEnvelopeFixture(FollowFixture):
         print(f"LIVE_HOVER: observed_free={min(row[0] for row in hover_counts)}..{max(row[0] for row in hover_counts)} "
               f"total_voxels={min(row[1] for row in hover_counts)}..{max(row[1] for row in hover_counts)} "
               f"unknown={min(row[2] for row in hover_counts)}..{max(row[2] for row in hover_counts)}", flush=True)
+        for name, counts in sectors.items():
+            print(f"LIVE_SECTOR: {name} free={counts['FREE']} occupied={counts['OCCUPIED']} "
+                  f"unknown={counts['UNKNOWN']} out_of_bounds={counts['OUT_OF_BOUNDS']} total={sum(counts.values())}",
+                  flush=True)
         print(f"LIVE_SOURCES: depth={sources['depth']} lidar={sources['lidar']} fused={sources['fused']} "
               f"ray_update_ms_median={median(ray_timings):.3f} max={max(ray_timings):.3f}", flush=True)
         if os.environ.get("FORESTPILOT_MAPPING_LIDAR") == "1":
             assert sources["depth"] and sources["lidar"] and sources["fused"], "live sensor fusion did not occur"
-        assert self.mode(HOLD) and not self.setpoints, "the envelope probe must observe the stock PX4 Hold"
+            scan_profile = os.environ.get("FORESTPILOT_LIDAR_SCAN", "forward")
+            assert rear_returns, "no live raw LiDAR scans received"
+            max_rear = max(rear_returns)
+            print(f"LIVE_SCAN: profile={scan_profile} max_rear_returns={max_rear} "
+                  f"max_downward_returns_under_0.65m={max(close_down_returns)} "
+                  f"max_hover_xy_from_origin_m={max(hover_offsets):.3f}", flush=True)
+            assert bool(max_rear) == (scan_profile != "forward"), "rear returns do not match the scan profile"
+        assert self.mode(HOLD) and all(mode == HOLD for _, mode, _ in self.mode_changes[since_mode:]) and not self.setpoints, (
+            "the envelope probe must observe the stock PX4 Hold"
+        )
+        print(f"LIVE_PERMISSION: granted_trajectory_revisions={len(self.granted)} setpoints={len(self.setpoints)}", flush=True)
+        for gate, counts in gates.items():
+            for detail, samples in counts.most_common(3):
+                print(f"LIVE_GATE: {gate} samples={samples} detail={detail}", flush=True)
         if not classifications[CheckClearance.Response.CLEAR]:
             assert not self.granted, "permission was granted with no observed free approach"
-            print("PASS: incomplete live visibility withheld follow motion permission", flush=True)
+            print("PASS: blocked live envelopes withheld follow motion permission", flush=True)
         else:
             print("PASS: observed a live map with a clear approach envelope", flush=True)
         self.target_origin = None
@@ -780,7 +847,7 @@ def verify(fixture, offboard_pid, check):
                      "PX4 did not exit Offboard when the external control stream stopped")
         print(f"PASS: PX4 exited Offboard autonomously after control-link loss (mode {fixture.data['px4'].nav_state})", flush=True)
 
-    fixture.land(**no_target)
+    fixture.land(timeout=120 if check == "live-envelope" else 60, **no_target)
     print("PASS: PX4 landed and disarmed", flush=True)
 
 
