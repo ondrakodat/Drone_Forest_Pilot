@@ -4,6 +4,7 @@ import argparse
 from collections import Counter, deque
 from copy import deepcopy
 from itertools import product
+import json
 from math import atan2, ceil, cos, dist, floor, hypot, sin
 import os
 import signal
@@ -805,8 +806,8 @@ class LiveExplorationFixture(Fixture):
         self.begin = node.create_client(Trigger, BASE + "exploration/start")
         self.pause_exploration = node.create_client(Trigger, BASE + "exploration/pause")
         self.feedback = node.create_publisher(ExplorationFeedback, BASE + "exploration/feedback", 5)
-        node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy",
-                                 lambda data: self.data.update(live_map=occupancy_message(data)), RETAINED, raw=True)
+        node.create_subscription(OccupancyGrid3D, "/forestpilot/mapping/occupancy", self.record_live_map,
+                                 RETAINED, raw=True)
         for kind, topic, name in (
             (ExplorationTarget, BASE + "exploration/target", "goal"),
             (TrajectoryCandidate, BASE + "planning/candidate", "candidate"),
@@ -815,6 +816,11 @@ class LiveExplorationFixture(Fixture):
             node.create_subscription(kind, topic, lambda msg, key=name: self.data.update({key: msg}), RETAINED)
         node.create_subscription(MissionStatus, BASE + "exploration/status", self.record_mission, RETAINED)
         node.create_subscription(SafetyEvent, BASE + "safety/events", self.record_fault, 5)
+
+    def record_live_map(self, data):
+        received_at = monotonic_ns()
+        self.data["live_map"] = occupancy_message(data)
+        self.live_map_at = received_at
 
     def record_mission(self, message):
         previous = self.data.get("mission")
@@ -1028,30 +1034,45 @@ class LiveExplorationFixture(Fixture):
         self.spawning_obstacle = True
         spawned_at = monotonic_ns()
         assert self.call(service, request).success, "Gazebo refused to spawn the obstacle"
+        spawn_ack_at = monotonic_ns()
         print(f"LIVE_OBSTACLE: Gazebo inserted a box at {center}, initial map={baseline.revision}", flush=True)
         revision_seen = baseline.revision
+        maps_seen = 0
 
         def sensed_box():
-            nonlocal revision_seen
+            nonlocal revision_seen, maps_seen
             raw = self.data["live_map"]
             if raw.revision <= revision_seen:
                 return None
             revision_seen = raw.revision
+            maps_seen += 1
             updated = OccupancySnapshot(raw)
             hit = {cell for cell in cells if updated.cell_state(cell) == CellState.OCCUPIED}
             result = swept_clearance(updated, points, padding, 200_000)
             if hit and result.code == CheckClearance.Response.OCCUPIED:
-                return raw.revision, hit
+                return raw.revision, hit, self.live_map_at
             return None
 
-        detected_revision, detected_cells = self.wait(sensed_box, "live sensors did not map the obstacle inside the sweep")
+        detected_revision, detected_cells, detected_at = self.wait(
+            sensed_box, "live sensors did not map the obstacle inside the sweep",
+        )
         self.wait(lambda: any(f"occupied voxel {cell}" in detail for cell in detected_cells
                               for detail in self.obstacle_faults),
                   "the safety supervisor did not reject an occupied obstacle voxel")
         self.wait(lambda: self.confirmed_hold(since_event, since_ack),
                   "the detected obstacle did not lead to acknowledged PX4 Hold")
+        hold_at = monotonic_ns()
         assert (candidate.trajectory_id, detected_revision) not in observed_grants
         self.report_timing(spawned_at)
+        timings = {
+            "maps_seen": maps_seen,
+            "spawn_to_ack_ms": round((spawn_ack_at - spawned_at) / 1e6, 2),
+            "spawn_to_occupied_map_ms": round((detected_at - spawned_at) / 1e6, 2),
+            "occupied_map_to_inhibited_ms": round((self.inhibited_at - detected_at) / 1e6, 2),
+            "spawn_to_inhibited_ms": round((self.inhibited_at - spawned_at) / 1e6, 2),
+            "inhibited_to_hold_ms": round((hold_at - self.inhibited_at) / 1e6, 2),
+        }
+        print("OBSTACLE_TIMING: " + json.dumps(timings), flush=True)
         print(f"PASS: live map {detected_revision} marked {sorted(detected_cells)} occupied and PX4 confirmed Hold",
               flush=True)
 

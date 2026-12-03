@@ -532,7 +532,8 @@ Each flight starts with a fresh PX4 and Gazebo instance. The runner saves
 the probe and service logs in separate run directories and records their
 outcomes in `summary.jsonl`. A failed run contributes to the final count and
 the command exits nonzero if any run failed. Use `--image` to select an already
-built ROS image and choose a new output directory for each series.
+built ROS image and `--mapping-period` to vary the map publication period in
+seconds. Choose a new output directory for each series.
 
 ## Verify Hold after a sensor-detected obstacle
 
@@ -552,7 +553,11 @@ spawn service. It requires live camera and LiDAR mapping to mark previously
 free voxels occupied inside the flight envelope, a matching rejection
 from the supervisor, and confirmed Hold, landing and disarm. The obstacle
 probe publishes only the Gazebo scene change. The normal sensors and
-mapper produce the new occupancy revision.
+mapper produce the new occupancy revision. The probe records elapsed time
+from the spawn request to the Gazebo reply, the first occupied map and adapter
+inhibition, then the interval from inhibition to confirmed Hold. These are
+receipt timestamps from one subscriber. Separate ROS topics can arrive in a
+different order, so a short map-to-inhibition interval can be negative.
 [Recorded obstacle response](../docs/development-environment.md#sensor-detected-obstacle-in-px4-sitl)
 
 ## Measure the live follow envelope

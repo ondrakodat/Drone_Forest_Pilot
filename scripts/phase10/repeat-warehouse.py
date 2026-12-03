@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import subprocess
@@ -43,13 +44,18 @@ def run_check(compose, check, directory, environment):
                 finally:
                     subprocess.run([*compose, "down", "--remove-orphans"], cwd=ROOT, env=environment,
                                    stdout=service_log, stderr=subprocess.STDOUT, timeout=30, check=True)
-    detail = ""
+    result = {"phase": phase, "exit_code": status, "elapsed_sec": round(monotonic() - started, 2), "detail": ""}
+    lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
     if status:
-        lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
         last_line = next((line.strip() for line in reversed(lines) if line.strip()), "")
-        detail = next((line for line in reversed(lines) if line.startswith(("RuntimeError:", "AssertionError:"))),
-                      last_line)
-    return {"phase": phase, "exit_code": status, "elapsed_sec": round(monotonic() - started, 2), "detail": detail}
+        result["detail"] = next((line for line in reversed(lines)
+                                 if line.startswith(("RuntimeError:", "AssertionError:"))), last_line)
+    if check == "live-obstacle":
+        prefix = "OBSTACLE_TIMING: "
+        for line in lines:
+            if line.startswith(prefix):
+                result["obstacle_timing"] = json.loads(line.removeprefix(prefix))
+    return result
 
 
 def main():
@@ -58,9 +64,12 @@ def main():
     parser.add_argument("--runs", type=int, default=4)
     parser.add_argument("--check", choices=("live-explore", "live-obstacle"), default="live-explore")
     parser.add_argument("--image", default="forestpilot-phase2:local", help="already built local ROS image")
+    parser.add_argument("--mapping-period", type=float, default=0.63, help="occupancy publication period in seconds")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
+    if not isfinite(args.mapping_period) or args.mapping_period <= 0:
+        parser.error("--mapping-period must be finite and positive")
     output = args.output.resolve()
     output.mkdir(parents=True)
     override = output / "compose.json"
@@ -72,7 +81,7 @@ def main():
         "FOREST_SCENARIO": "warehouse",
         "FORESTPILOT_MAPPING_LIDAR": "1",
         "FORESTPILOT_LIDAR_SCAN": "panoramic-upper",
-        "FORESTPILOT_MAPPING_PERIOD_SEC": "0.63",
+        "FORESTPILOT_MAPPING_PERIOD_SEC": str(args.mapping_period),
         "FORESTPILOT_SITL_SENSOR_ONLY": "1",
         "FORESTPILOT_SITL_LOW_LOAD": str(int(arrival)),
         "FORESTPILOT_SITL_COMPACT_RGB": str(int(not arrival)),
@@ -86,7 +95,10 @@ def main():
         for index in range(1, args.runs + 1):
             result = run_check(compose, args.check, output / f"run-{index:02}", environment)
             passed += result["exit_code"] == 0
-            summary.write(json.dumps({"run": index, "check": args.check, "image": args.image, **result}) + "\n")
+            summary.write(json.dumps({
+                "run": index, "check": args.check, "image": args.image, "mapping_period_sec": args.mapping_period,
+                **result,
+            }) + "\n")
             summary.flush()
             print(f"{index}/{args.runs} {'PASS' if result['exit_code'] == 0 else 'FAIL'} {result['detail']}".rstrip(),
                   flush=True)
