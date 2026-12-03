@@ -134,7 +134,8 @@ class FrontierExplorer(Node):
             self.excluded.clear()
         self.map = (snapshot, self.steady.now().nanoseconds)
         self.last_revision = snapshot.revision
-        if self.mission.state == State.NAVIGATING and self.settings.max_observation_distance_m > 0:
+        if (self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING)
+                and self.settings.max_observation_distance_m > 0):
             self.advance(on_map=True)
 
     def receive_pose(self, msg):

@@ -55,9 +55,10 @@ leg by reporting `STARTED`. Subsequent snapshots can keep the same target
 position and heading if the remaining direct route fits the limit and its
 entire padded sweep is still observed free. This continuity keeps a short
 approach consistent while its frontier changes as observations arrive.
-The arrival of a map dispatches this check for an active bounded leg as
-soon as its inputs are ready. The periodic watchdog still checks freshness
-and pauses navigation when required.
+For bounded legs, a new map dispatches a check of the selected goal as
+soon as its inputs are ready, including while the leg awaits navigation
+feedback. The periodic watchdog continues to check freshness and pauses
+navigation when required.
 If the sweep fails, normal frontier selection and withdrawal rules apply.
 The timed planner and independent clearance continue to check each exact
 candidate and occupancy revision.

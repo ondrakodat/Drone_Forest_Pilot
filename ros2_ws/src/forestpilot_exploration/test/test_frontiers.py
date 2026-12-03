@@ -1,16 +1,21 @@
+from dataclasses import replace
 from itertools import product
 from math import pi
 
 import pytest
-from forestpilot_interfaces.msg import OccupancyGrid3D, OccupancyVoxel
+import rclpy
+from geometry_msgs.msg import Point, PoseWithCovarianceStamped
+from std_srvs.srv import Trigger
+from forestpilot_interfaces.msg import InputStatus, MissionStatus, OccupancyGrid3D, OccupancyVoxel
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.snapshot import CellState, OccupancySnapshot
 from forestpilot_safety.collision import swept_clearance
 
 from forestpilot_exploration.frontiers import Observation, SearchSettings, choose_observation, frontier_groups, gain_from
+from forestpilot_exploration.node import FrontierExplorer
 
 
-def corridor(*, observed=False, wall=False, both_ends=False):
+def corridor_map(*, observed=False, wall=False, both_ends=False):
     msg = OccupancyGrid3D(resolution=1.0, size=(13, 13, 7), revision=7)
     msg.header.frame_id = "odom"
     msg.header.stamp.sec = 1
@@ -22,7 +27,11 @@ def corridor(*, observed=False, wall=False, both_ends=False):
         msg.voxels.append(OccupancyVoxel(
             index=(x, y, z), state=OccupancyVoxel.FREE if free else OccupancyVoxel.OCCUPIED,
         ))
-    return OccupancySnapshot(msg)
+    return msg
+
+
+def corridor(**options):
+    return OccupancySnapshot(corridor_map(**options))
 
 
 def test_faces_group_3d_frontiers_and_exclude_map_exterior():
@@ -113,3 +122,48 @@ def test_completion_requires_observation_of_the_full_bounded_grid():
     assert choose_observation(full, start, 0.74, settings).completed
     abandoned = choose_observation(partial, (8.5, 3.5, 3.5), 0.74, settings)
     assert not abandoned.completed and abandoned.observation is None and abandoned.unavailable == 2
+
+
+@pytest.fixture
+def explorer():
+    rclpy.init(args=["--ros-args", "-r", "__ns:=/forestpilot_frontier_test"])
+    try:
+        explorer = FrontierExplorer()
+        try:
+            yield explorer
+        finally:
+            explorer.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_selected_bounded_goal_rechecks_new_map_before_the_next_timer_tick(explorer):
+    explorer.settings = replace(explorer.settings, max_observation_distance_m=0.60)
+    stamp = explorer.get_clock().now().to_msg()
+    pose = PoseWithCovarianceStamped()
+    pose.header.frame_id, pose.header.stamp = "odom", stamp
+    pose.pose.pose.position = Point(x=2.25, y=3.5, z=3.5)
+    pose.pose.pose.orientation.w = 1.0
+    health = InputStatus(input_name="localization", state=InputStatus.VALID, last_valid_stamp=stamp)
+    health.header.stamp = stamp
+    explorer.receive_pose(pose)
+    explorer.receive_health(health)
+    assert explorer.command("start", Trigger.Request(), Trigger.Response()).success
+    initial = corridor_map()
+    initial.header.stamp = stamp
+    explorer.receive_map(initial)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.TARGET_SELECTED
+    target_id = explorer.mission.target_id
+
+    initial.revision += 1
+    explorer.receive_map(initial)
+    assert explorer.selected_revision == initial.revision
+    assert explorer.mission.target_id == target_id
+
+    blocked = corridor_map(wall=True)
+    blocked.header.stamp = stamp
+    blocked.revision = initial.revision + 1
+    explorer.receive_map(blocked)
+    assert explorer.selection is None
+    assert explorer.mission.state == MissionStatus.REPLANNING
