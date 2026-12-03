@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from geometry_msgs.msg import Point
 
@@ -35,6 +36,21 @@ def test_reject_duplicate_and_unobserved_voxel_entries():
     msg.voxels[0].state = 0
     with pytest.raises(ValueError, match="invalid state"):
         OccupancySnapshot(msg)
+    msg.voxels[0].state = OccupancyVoxel.FREE
+    msg.voxels[0].index = [4, 0, 0]
+    with pytest.raises(ValueError, match="out-of-bounds"):
+        OccupancySnapshot(msg)
+
+
+def test_snapshot_normalizes_ros_uint32_keys_and_accepts_integral_queries():
+    snapshot = OccupancySnapshot(grid())
+    assert all(type(count) is int for count in snapshot.size)
+    occupied = next(snapshot.indices(CellState.OCCUPIED))
+    assert all(type(axis) is int for axis in occupied)
+    assert snapshot.cell_state(np.array(occupied, dtype=np.uint32)) == CellState.OCCUPIED
+    assert snapshot.cell_state((1.0, 0.0, 0.0)) == CellState.OUT_OF_BOUNDS
+    assert snapshot.cell_state((-1, 0, 0)) == CellState.OUT_OF_BOUNDS
+    assert snapshot.cell_state((1, 0)) == CellState.OUT_OF_BOUNDS
 
 
 def test_clock_zero_can_invalidate_an_existing_snapshot_with_an_empty_grid():

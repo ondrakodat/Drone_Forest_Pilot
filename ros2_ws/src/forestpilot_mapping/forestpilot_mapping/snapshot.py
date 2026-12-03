@@ -4,6 +4,8 @@ from enum import IntEnum
 from math import isfinite
 from numbers import Integral
 
+import numpy as np
+
 from forestpilot_health.relay import stamp_ns
 from forestpilot_interfaces.msg import OccupancyVoxel
 
@@ -23,12 +25,13 @@ def face_neighbors(cell):
 class GridGeometry:
     def __init__(self, origin, size, resolution):
         self.origin = tuple(origin)
-        self.size = tuple(size)
+        dimensions = tuple(size)
         self.resolution = resolution
-        if (len(self.origin) != 3 or len(self.size) != 3
+        if (len(self.origin) != 3 or len(dimensions) != 3
                 or not isfinite(resolution) or resolution <= 0
-                or not all(isinstance(count, Integral) and 0 < count <= 0xFFFFFFFF for count in self.size)):
+                or not all(isinstance(count, Integral) and 0 < count <= 0xFFFFFFFF for count in dimensions)):
             raise ValueError("occupancy snapshot requires positive finite resolution and grid size")
+        self.size = tuple(int(count) for count in dimensions)
         if not all(
             isfinite(origin) and isfinite(origin + count * self.resolution)
             and origin + self.resolution > origin
@@ -37,9 +40,14 @@ class GridGeometry:
             raise ValueError("occupancy bounds are non-finite or resolution is too small for the origin")
 
     def in_bounds(self, index):
-        return len(index) == len(self.size) and all(
-            isinstance(axis, Integral) and 0 <= axis < count for axis, count in zip(index, self.size)
-        )
+        if len(index) != 3:
+            return False
+        x, y, z = index
+        if type(x) is not int or type(y) is not int or type(z) is not int:
+            if not all(isinstance(axis, Integral) for axis in (x, y, z)):
+                return False
+        width, depth, height = self.size
+        return bool(0 <= x < width and 0 <= y < depth and 0 <= z < height)
 
     def grid_point(self, point):
         return tuple((axis - origin) / self.resolution for axis, origin in zip(point, self.origin))
@@ -65,12 +73,20 @@ class OccupancySnapshot(GridGeometry):
             raise ValueError("occupancy snapshot requires a frame, valid stamp and nonzero revision")
         self._cells = {}
         for voxel in msg.voxels:
-            index = tuple(voxel.index)
+            raw_index = voxel.index
+            # ROS fixed uint32 arrays can yield Python integers without retaining NumPy scalars.
+            if type(raw_index) is np.ndarray and raw_index.dtype == np.uint32:
+                raw_index = raw_index.tolist()
+            index = tuple(raw_index)
             if not self.in_bounds(index) or index in self._cells:
                 raise ValueError(f"duplicate or out-of-bounds voxel {index}")
-            if voxel.state not in (CellState.FREE, CellState.OCCUPIED):
+            if voxel.state == CellState.FREE:
+                state = CellState.FREE
+            elif voxel.state == CellState.OCCUPIED:
+                state = CellState.OCCUPIED
+            else:
                 raise ValueError(f"invalid state for voxel {index}")
-            self._cells[index] = CellState(voxel.state)
+            self._cells[index] = state
 
     def cell_state(self, index):
         index = tuple(index)
