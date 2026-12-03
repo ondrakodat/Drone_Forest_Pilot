@@ -42,6 +42,19 @@ def test_diagonal_sweep_checks_real_intersections_including_tangency():
     assert swept_clearance(known_grid(blocked=(3, 2, 3)), trajectory, 0, 500).code == RESULT.OCCUPIED
 
 
+def test_repeated_bounds_preserve_the_budget_and_check_nonfree_voxels_on_each_segment():
+    trajectory = [(1.75, 1.25, 3.5), (3.2, 3.1, 3.5), (1.15, 1.88, 3.5)]
+    free = known_grid()
+    result = swept_clearance(free, trajectory, 0, 18)
+    assert result.code == RESULT.CLEAR and result.checked_cells == 18
+    limited = swept_clearance(free, trajectory, 0, 17)
+    assert limited.code == RESULT.INVALID_CANDIDATE and limited.checked_cells == 9
+
+    occupied = known_grid(blocked=(1, 2, 3))
+    result = swept_clearance(occupied, trajectory, 0, 18)
+    assert result.code == RESULT.OCCUPIED and "segment 1" in result.detail
+
+
 def test_volume_and_uncertainty_can_block_a_clear_centerline():
     snapshot = known_grid(blocked=(3, 3, 4))
     trajectory = [(1.5, 3.5, 3.5), (5.5, 3.5, 3.5)]

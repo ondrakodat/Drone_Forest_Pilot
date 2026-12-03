@@ -57,6 +57,7 @@ def swept_clearance(snapshot, positions, padding_m, max_cells):
     padding = nextafter(padding_m / snapshot.resolution, inf)
     unknown = None
     checked = 0
+    free_bounds = None
     for segment, (source, target) in enumerate(zip(points, points[1:] or points)):
         start, end = snapshot.grid_point(source), snapshot.grid_point(target)
         low = tuple(nextafter(min(a, b) - padding, -inf) for a, b in zip(start, end))
@@ -68,11 +69,18 @@ def swept_clearance(snapshot, positions, padding_m, max_cells):
         volume = prod(map(len, ranges))
         if volume > max_cells - checked:
             return CollisionResult(response.INVALID_CANDIDATE, f"segment {segment} exceeds the voxel check budget", checked)
+        if ranges == free_bounds:
+            checked += volume
+            continue
 
+        all_free = True
         for index in product(*ranges):
             checked += 1
             state = snapshot.cell_state(index)
-            if state == CellState.FREE or (state == CellState.UNKNOWN and unknown is not None):
+            if state == CellState.FREE:
+                continue
+            all_free = False
+            if state == CellState.UNKNOWN and unknown is not None:
                 continue
             lower = tuple(nextafter(axis - padding, -inf) for axis in index)
             upper = tuple(nextafter(axis + 1 + padding, inf) for axis in index)
@@ -80,6 +88,8 @@ def swept_clearance(snapshot, positions, padding_m, max_cells):
                 if state == CellState.OCCUPIED:
                     return CollisionResult(response.OCCUPIED, f"segment {segment} intersects occupied voxel {index}", checked)
                 unknown = f"segment {segment} intersects unknown voxel {index}"
+        # A wholly free bounding box also clears later segments with the same bounds.
+        free_bounds = ranges if all_free else None
 
     if unknown is not None:
         return CollisionResult(response.UNKNOWN, unknown, checked)
