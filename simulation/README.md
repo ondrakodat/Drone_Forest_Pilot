@@ -514,6 +514,8 @@ scans include returns from behind the sensor and reports near downward
 returns within 0.65 m. Compare the sector proportions because the exact
 hover poses can intersect different voxels.
 `LIVE_PERMISSION` counts approved trajectory and map revision pairs.
+`LIVE_PLANNING` reports the elapsed time between a goal and a timed
+candidate observed on the same sampled map revision.
 `LIVE_GATE` summarizes the follower, planner and safety reports seen
 during the sampled map revisions. The probe timestamps the generated
 selected track from live odometry. To run the primary stack in follow

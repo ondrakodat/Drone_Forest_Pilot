@@ -738,3 +738,41 @@ recorded timestamps to 15 frames per second. The README preview shortens
 the replay. In the same run the geometry check found 12 clear approaches
 in 12 samples, safety granted zero permissions, and PX4 landed and disarmed.
 [Watch the onboard recording](../README.md#onboard-camera-replay)
+
+## Planner dispatch on matching live inputs
+
+The warehouse comparison on 2026-12-03 used the same depth and
+`panoramic-upper` LiDAR sources, with the X500 in PX4 Hold. The probe
+measured steady-clock time between receiving the first selected goal
+and first timed candidate for the same sampled map revision. The table
+includes pairs that reached the observer in that order. This measures
+ROS delivery and planner dispatch to the observer.
+
+| Planner dispatch | Matched revisions | Median goal to candidate | Maximum | Positive permissions |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic update | 10 of 12 | 30.052 ms | 87.745 ms | 0 |
+| Matching input with interval limit | 11 of 12 | 2.824 ms | 36.833 ms | 0 |
+
+Both runs measured 12 clear approaches out of 12. The supervisor most
+often reported waiting for independent clearance. The final run also
+observed recovery pending. Both probes kept PX4 in Hold during sampling
+and produced zero Offboard setpoints. PX4 landed and disarmed after
+each probe.
+
+A separate clean ROS 2 Jazzy workspace built 12 packages and passed 69
+tests, including both arrival orders and the dispatch interval limit.
+[Repeat the warehouse measurement](../simulation/README.md#compare-forward-and-panoramic-lidar)
+
+The final open-forest revalidation regression used a controlled
+occupancy corridor and a selected test track outside the stand-off
+distance. The fixture waited for a live permission to match both the
+current planner trajectory and its revision. Earlier attempts stopped
+before handoff while waiting on a superseded candidate or after losing
+permission during priming.
+
+The final run moved 0.39 m across two planner-generated legs and kept
+the executing trajectory over two clear map changes. Revalidation took
+125.11 ms and 121.20 ms. An obstructed revision stopped the setpoint
+stream in 23.49 ms with zero late setpoints. PX4 confirmed Hold, then
+landed and disarmed.
+[Repeat the controlled revalidation test](../simulation/README.md#verify-map-revalidation-during-follow)
