@@ -835,6 +835,41 @@ adapter inhibition diagnostic was **27.71 ms**. Setpoints stayed quiet
 after confirmed Hold. PX4 landed and disarmed.
 [Repeat the sensor-detected obstacle check](../simulation/README.md#verify-hold-after-a-sensor-detected-obstacle)
 
+### Obstacle response by map publication period
+
+The cadence comparison alternated 0.63 s and 0.30 s periods in fresh
+compact-RGB warehouse simulations. Both profiles used the same depth and
+upper panoramic LiDAR streams and the standard 200 ms navigation lease.
+The map period controls how often the mapper integrates a cloud batch
+and publishes its next occupancy revision.
+
+| Map period | Passed checks | Spawn to occupied map on passes | Occupied map to inhibition on passes |
+| --- | ---: | ---: | ---: |
+| 0.63 s | 2 / 3 | 374.38 and 693.99 ms | 16.86 and 19.80 ms |
+| 0.30 s | 0 / 3 | — | — |
+
+At 0.30 s, all three trials timed out before the selected goal and candidate
+had matching authorization on two map revisions. PX4 remained in Hold
+until the fixture requested landing. At 0.63 s, the third trial observed
+an occupied map and returned to Hold, but the fixture did not receive a
+matching occupied-voxel rejection from the supervisor. It recorded a
+failure and PX4 landed and disarmed.
+
+After the explorer began checking selected bounded goals on map receipt,
+another three 0.30 s attempts stopped before authorization. The
+regression test confirmed that an accepted revision refreshes the
+selected goal immediately and an occupied route withdraws it before the
+next timer tick. The 0.63 s obstacle check passed with the updated
+explorer. The occupied map arrived 788.80 ms after the spawn request,
+and inhibition followed 20.07 ms later. PX4 confirmed Hold, landed and
+disarmed. A separate low-load 0.63 s arrival check passed with 0.100 m
+position error and 0.025 rad heading error, followed by confirmed Hold,
+landing and disarm. The repeat runner defaults to 0.63 s.
+
+The intervals are measured at the receiving test node and include
+transport and callback scheduling.
+[Repeat with a specified period](../simulation/README.md#repeat-warehouse-checks)
+
 ## Live depth coverage in PX4 SITL
 
 On 2026-12-02, `live-envelope` used the ordinary Gazebo camera and mapper

@@ -68,8 +68,8 @@ and ended with landing and disarm.
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Frontier search on recorded warehouse maps | Median search time fell from 64.381 to 41.398 ms on the first search of a snapshot and from 63.859 to 3.424 ms when searching it again. All 30 maps produced identical results in the replay. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
-| Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The updated explorer passed two further runs using the repeat runner. Each pass required measured arrival, confirmed Hold, landing and disarm. |
-| Obstacle detected by live warehouse sensors | Both repeated runs mapped the Gazebo box in the flight envelope, rejected that occupied envelope and confirmed PX4 Hold, landing and disarm. The interval from the spawn request to inhibition was 371.61 to 1,901.73 ms. The repeat runner records when the occupied map and inhibition arrive. |
+| Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The repeat runner confirmed three more arrivals, including one after the selected-goal refresh update. Each pass required measured arrival, confirmed Hold, landing and disarm. |
+| Obstacle detected by live warehouse sensors | With a 0.63 s map period, three of four recent tests passed. On passes, inhibition followed receipt of the occupied map by 16.86–20.07 ms. The full interval from the spawn request was 391.24–808.87 ms. At 0.30 s, all six attempts withheld Offboard during authorization. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
 | Map update with the Offboard reply delayed | In PX4 SITL, the adapter accepted a renewed revision in 17.97 ms while PX4 reported Offboard and the command reply was held. Setpoints and movement followed release of the reply. |
@@ -81,6 +81,7 @@ and ended with landing and disarm.
 [Planner timing](docs/development-environment.md#planner-dispatch-on-matching-live-inputs) ·
 [Live exploration probe](simulation/README.md#exercise-a-live-exploration-leg) ·
 [Sensor-detected obstacle check](simulation/README.md#verify-hold-after-a-sensor-detected-obstacle) ·
+[Obstacle timing by map period](docs/development-environment.md#obstacle-response-by-map-publication-period) ·
 [Native decoding measurements](docs/development-environment.md#native-occupancy-decoding) ·
 [Repeat the warehouse tests](simulation/README.md#repeat-warehouse-checks)
 

@@ -1053,26 +1053,32 @@ class LiveExplorationFixture(Fixture):
                 return raw.revision, hit, self.live_map_at
             return None
 
-        detected_revision, detected_cells, detected_at = self.wait(
-            sensed_box, "live sensors did not map the obstacle inside the sweep",
-        )
-        self.wait(lambda: any(f"occupied voxel {cell}" in detail for cell in detected_cells
-                              for detail in self.obstacle_faults),
-                  "the safety supervisor did not reject an occupied obstacle voxel")
-        self.wait(lambda: self.confirmed_hold(since_event, since_ack),
-                  "the detected obstacle did not lead to acknowledged PX4 Hold")
-        hold_at = monotonic_ns()
-        assert (candidate.trajectory_id, detected_revision) not in observed_grants
-        self.report_timing(spawned_at)
-        timings = {
-            "maps_seen": maps_seen,
-            "spawn_to_ack_ms": round((spawn_ack_at - spawned_at) / 1e6, 2),
-            "spawn_to_occupied_map_ms": round((detected_at - spawned_at) / 1e6, 2),
-            "occupied_map_to_inhibited_ms": round((self.inhibited_at - detected_at) / 1e6, 2),
-            "spawn_to_inhibited_ms": round((self.inhibited_at - spawned_at) / 1e6, 2),
-            "inhibited_to_hold_ms": round((hold_at - self.inhibited_at) / 1e6, 2),
-        }
-        print("OBSTACLE_TIMING: " + json.dumps(timings), flush=True)
+        def elapsed_ms(start, end):
+            return round((end - start) / 1e6, 2) if start is not None and end is not None else None
+
+        detected_at = hold_at = None
+        try:
+            detected_revision, detected_cells, detected_at = self.wait(
+                sensed_box, "live sensors did not map the obstacle inside the sweep",
+            )
+            self.wait(lambda: any(f"occupied voxel {cell}" in detail for cell in detected_cells
+                                  for detail in self.obstacle_faults),
+                      "the safety supervisor did not reject an occupied obstacle voxel")
+            self.wait(lambda: self.confirmed_hold(since_event, since_ack),
+                      "the detected obstacle did not lead to acknowledged PX4 Hold")
+            hold_at = monotonic_ns()
+            assert (candidate.trajectory_id, detected_revision) not in observed_grants
+            self.report_timing(spawned_at)
+        finally:
+            timings = {
+                "maps_seen": maps_seen,
+                "spawn_to_ack_ms": elapsed_ms(spawned_at, spawn_ack_at),
+                "spawn_to_occupied_map_ms": elapsed_ms(spawned_at, detected_at),
+                "occupied_map_to_inhibited_ms": elapsed_ms(detected_at, self.inhibited_at),
+                "spawn_to_inhibited_ms": elapsed_ms(spawned_at, self.inhibited_at),
+                "inhibited_to_hold_ms": elapsed_ms(self.inhibited_at, hold_at),
+            }
+            print("OBSTACLE_TIMING: " + json.dumps(timings), flush=True)
         print(f"PASS: live map {detected_revision} marked {sorted(detected_cells)} occupied and PX4 confirmed Hold",
               flush=True)
 

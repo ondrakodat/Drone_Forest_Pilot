@@ -558,6 +558,9 @@ from the spawn request to the Gazebo reply, the first occupied map and adapter
 inhibition, then the interval from inhibition to confirmed Hold. These are
 receipt timestamps from one subscriber. Separate ROS topics can arrive in a
 different order, so a short map-to-inhibition interval can be negative.
+After a successful spawn request, the runner records the stages observed even
+if a later check fails. Stages that were never observed are recorded as
+`null`.
 [Recorded obstacle response](../docs/development-environment.md#sensor-detected-obstacle-in-px4-sitl)
 
 ## Measure the live follow envelope
