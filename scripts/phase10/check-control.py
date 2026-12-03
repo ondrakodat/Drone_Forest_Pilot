@@ -33,8 +33,8 @@ from forestpilot_interfaces.msg import ExplorationFeedback, ExplorationTarget, M
 from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, OccupancyGrid3D
 from forestpilot_interfaces.msg import OccupancyVoxel, SafetyEvent, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_interfaces.srv import CheckClearance
-from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
+from forestpilot_mapping.clearance import intersects_box, swept_clearance, vehicle_padding
+from forestpilot_mapping.snapshot import CellState, OccupancySnapshot, occupancy_message
 from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
@@ -798,6 +798,8 @@ class LiveExplorationFixture(Fixture):
         super().__init__(node, gcs)
         self.recent_faults = deque(maxlen=6)
         self.mission_changes = deque(maxlen=6)
+        self.obstacle_faults = []
+        self.spawning_obstacle = False
         self.verified_scope = None
         self.verified_revisions = set()
         self.begin = node.create_client(Trigger, BASE + "exploration/start")
@@ -823,6 +825,8 @@ class LiveExplorationFixture(Fixture):
     def record_fault(self, event):
         if event.unhealthy_inputs:
             self.recent_faults.append(event.detail)
+            if self.spawning_obstacle:
+                self.obstacle_faults.append(event.detail)
 
     def approved_goal(self, after_stamp):
         live, goal, candidate, status, lease = (
@@ -849,7 +853,7 @@ class LiveExplorationFixture(Fixture):
     def yaw(q):
         return atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
-    def explore(self):
+    def explore(self, *, block_with_obstacle=False):
         live = self.wait(lambda: self.data.get("live_map"), "live mapper did not publish occupancy")
         assert live.voxel_count, "empty live map"
         started = self.call(self.begin, Trigger.Request())
@@ -921,6 +925,9 @@ class LiveExplorationFixture(Fixture):
 
         self.wait(entered_offboard, "PX4 did not enter confirmed Offboard on the live map")
         print("LIVE_EXPLORE: PX4 confirmed Offboard and the adapter emitted trajectory setpoints", flush=True)
+        if block_with_obstacle:
+            self.check_sensed_obstacle(candidate, before)
+            return
 
         def arrival():
             verify_motion_allowed()
@@ -940,6 +947,88 @@ class LiveExplorationFixture(Fixture):
         self.wait(lambda: self.confirmed_hold(since_event, since_ack),
                   "withdrawing the exploration goal did not cause confirmed Hold")
         print("PASS: pausing exploration led to acknowledged PX4 Hold", flush=True)
+
+    def check_sensed_obstacle(self, candidate, before):
+        from ros_gz_interfaces.srv import SpawnEntity
+
+        service = self.node.create_client(SpawnEntity, "/world/forest_warehouse/create")
+        observed_grants = set()
+        self.node.create_subscription(
+            NavigationPermission, BASE + "safety/navigation_permission",
+            lambda msg: observed_grants.add((msg.trajectory_id, msg.map_revision)) if msg.granted else None, 5,
+        )
+        self.wait(lambda: service.service_is_ready() and len(self.setpoints) >= before + 5,
+                  "Gazebo did not offer spawning while the active leg was emitting setpoints")
+        assert self.mode(OFFBOARD) and self.inhibited_at is None, "the route ended before injecting an obstacle"
+        baseline = OccupancySnapshot(self.data["live_map"])
+        points = tuple(xyz(point.pose.position) for point in candidate.points)
+        current = xyz(self.data["odometry"].pose.pose.position)
+        padding = vehicle_padding((0.66, 0.66, 0.72), 0.10, 0.05)
+        clear = swept_clearance(baseline, points, padding, 200_000)
+        assert clear.code == CheckClearance.Response.CLEAR, clear.detail
+
+        size = (0.18, 0.18, 0.48)
+        x, y, z = points[-1]
+        for dx, dy in ((0.66, 0), (-0.66, 0), (0, 0.66), (0, -0.66)):
+            center = x + dx, y + dy, z + 0.28
+            if any(hypot(a - center[0], b - center[1]) < 0.62 for a, b, _ in (*points, current)):
+                continue
+            lower = baseline.grid_point(tuple(axis - span / 2 for axis, span in zip(center, size)))
+            upper = baseline.grid_point(tuple(axis + span / 2 for axis, span in zip(center, size)))
+            cells = set()
+            for cell in product(*(range(floor(lo), floor(hi) + 1) for lo, hi in zip(lower, upper))):
+                if baseline.cell_state(cell) != CellState.FREE:
+                    continue
+                corner = baseline.center(cell)
+                half = baseline.resolution / 2 + padding
+                lo, hi = tuple(axis - half for axis in corner), tuple(axis + half for axis in corner)
+                if any(intersects_box(a, b, lo, hi) for a, b in zip(points, points[1:])):
+                    cells.add(cell)
+            if cells:
+                break
+        else:
+            raise RuntimeError("no observed part of the swept envelope could safely fit the Gazebo obstacle")
+
+        request = SpawnEntity.Request()
+        request.entity_factory.pose.position = Point(x=center[0], y=center[1], z=center[2])
+        request.entity_factory.pose.orientation.w = 1.0
+        box = " ".join(str(axis) for axis in size)
+        geometry = f"<geometry><box><size>{box}</size></box></geometry>"
+        request.entity_factory.sdf = (
+            '<sdf version="1.9"><model name="forestpilot_test_obstacle"><static>true</static><link name="box">'
+            f'<visual name="visual">{geometry}</visual><collision name="collision">{geometry}</collision>'
+            "</link></model></sdf>"
+        )
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        self.spawning_obstacle = True
+        spawned_at = monotonic_ns()
+        assert self.call(service, request).success, "Gazebo refused to spawn the obstacle"
+        print(f"LIVE_OBSTACLE: Gazebo inserted a box at {center}, initial map={baseline.revision}", flush=True)
+        revision_seen = baseline.revision
+
+        def sensed_box():
+            nonlocal revision_seen
+            raw = self.data["live_map"]
+            if raw.revision <= revision_seen:
+                return None
+            revision_seen = raw.revision
+            updated = OccupancySnapshot(raw)
+            hit = {cell for cell in cells if updated.cell_state(cell) == CellState.OCCUPIED}
+            result = swept_clearance(updated, points, padding, 200_000)
+            if hit and result.code == CheckClearance.Response.OCCUPIED:
+                return raw.revision, hit
+            return None
+
+        detected_revision, detected_cells = self.wait(sensed_box, "live sensors did not map the obstacle inside the sweep")
+        self.wait(lambda: any(f"occupied voxel {cell}" in detail for cell in detected_cells
+                              for detail in self.obstacle_faults),
+                  "the safety supervisor did not reject an occupied obstacle voxel")
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack),
+                  "the detected obstacle did not lead to acknowledged PX4 Hold")
+        assert (candidate.trajectory_id, detected_revision) not in observed_grants
+        self.report_timing(spawned_at)
+        print(f"PASS: live map {detected_revision} marked {sorted(detected_cells)} occupied and PX4 confirmed Hold",
+              flush=True)
 
 
 class LiveEnvelopeFixture(FollowFixture):
@@ -1128,7 +1217,7 @@ def verify(fixture, offboard_pid, check):
     fixture.command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, param1=1.0)
     no_target = dict.fromkeys(("param4", "param5", "param6", "param7"), float("nan"))
     fixture.command(VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF, **no_target)
-    min_altitude = 2.3 if check == "live-explore" else 1.7
+    min_altitude = 2.3 if check in ("live-explore", "live-obstacle") else 1.7
     fixture.wait(lambda: fixture.mode(HOLD) and fixture.stationary()
                  and min_altitude < fixture.data["odometry"].pose.pose.position.z < 4.0,
                  "SITL takeoff did not settle in Hold", timeout=90 if check.startswith("live-") else 45)
@@ -1155,9 +1244,9 @@ def verify(fixture, offboard_pid, check):
         fixture.handoff()
     elif check == "live-envelope":
         fixture.check_live_envelope()
-    elif check == "live-explore":
+    elif check in ("live-explore", "live-obstacle"):
         try:
-            fixture.explore()
+            fixture.explore(block_with_obstacle=check == "live-obstacle")
         except RuntimeError:
             if fixture.inhibited_at is not None:
                 fixture.wait(lambda: fixture.mode(HOLD)
@@ -1191,7 +1280,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
                                           "planner-revalidate", "pending-map", "priming-map", "live-envelope",
-                                          "pending-offboard-map", "lost-offboard-reply", "live-explore"])
+                                          "pending-offboard-map", "lost-offboard-reply", "live-explore", "live-obstacle"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -1205,7 +1294,8 @@ def main():
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,
                        "lost-offboard-reply": PendingOffboardMapFixture,
-                       "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture}.get(
+                       "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture,
+                       "live-obstacle": LiveExplorationFixture}.get(
                 args.check, Fixture,
             )
             verify(fixture(node, gcs), args.offboard_pid, args.check)

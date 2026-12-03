@@ -517,6 +517,24 @@ slower headless simulation. The candidate's own execution window still
 bounds its permission.
 [Recorded behavior](../docs/development-environment.md#live-exploration-in-px4-sitl)
 
+## Verify Hold after a sensor-detected obstacle
+
+Start a fresh warehouse instance with the same profile as the live
+exploration leg. Run the separate obstacle probe in place of
+`live-explore`.
+
+```bash
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh live-obstacle
+```
+
+Once PX4 is in confirmed Offboard, the probe inserts a box using the Gazebo
+spawn service. It requires live camera and LiDAR mapping to mark previously
+free voxels occupied inside the flight envelope, a matching rejection
+from the supervisor, and confirmed Hold, landing and disarm. The obstacle
+probe publishes only the Gazebo scene change. The normal sensors and
+mapper produce the new occupancy revision.
+[Recorded obstacle response](../docs/development-environment.md#sensor-detected-obstacle-in-px4-sitl)
+
 ## Measure the live follow envelope
 
 Use `live-envelope` in a fresh `open` or `warehouse` Compose instance with

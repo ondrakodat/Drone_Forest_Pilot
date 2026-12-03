@@ -8,6 +8,11 @@ if [[ ( $scenario != open && ( $check != live-* || $scenario != warehouse ) ) ||
     echo "Run inside the isolated Compose service with normal Offboard disabled and the required scenario." >&2
     exit 1
 fi
+if [[ $check == live-obstacle && ( $scenario != warehouse || ${FORESTPILOT_MAPPING_LIDAR:-0} != 1 ||
+      ${FORESTPILOT_LIDAR_SCAN:-forward} != panoramic-upper ) ]]; then
+    echo "The obstacle probe requires the warehouse with upper panoramic LiDAR mapping." >&2
+    exit 1
+fi
 
 export FORESTPILOT_SITL_OFFBOARD=1
 logs=$(mktemp -d)
@@ -16,7 +21,7 @@ pids=()
 cleanup() {
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
-    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log" "$logs/follow.log" "$logs/planner.log" "$logs/explorer.log"
+    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log" "$logs/follow.log" "$logs/planner.log" "$logs/explorer.log" "$logs/spawn.log"
     rmdir "$logs"
 }
 trap cleanup EXIT
@@ -34,7 +39,11 @@ clearance_remap=()
 command_remap=()
 map_remap=()
 navigation_inputs='[imu]'
-if [[ $check == handoff || $check == pending-map || $check == planner-* || $check == live-explore ]]; then
+frontier_check=false
+if [[ $check == live-explore || $check == live-obstacle ]]; then
+    frontier_check=true
+fi
+if [[ $check == handoff || $check == pending-map || $check == planner-* || $frontier_check == true ]]; then
     handoff=true
 fi
 if [[ $check == pending-map || $check == priming-map || $check == pending-offboard-map ||
@@ -42,7 +51,7 @@ if [[ $check == pending-map || $check == priming-map || $check == pending-offboa
     fixture_age=30.0
 fi
 if [[ $check == planner-revalidate || $check == pending-map || $check == priming-map ||
-      $check == pending-offboard-map || $check == lost-offboard-reply || $check == live-explore ]]; then
+      $check == pending-offboard-map || $check == lost-offboard-reply || $frontier_check == true ]]; then
     revalidate=true
     report_period=0.05
 fi
@@ -59,7 +68,7 @@ if [[ $check == live-* ]]; then
     navigation_inputs='[imu,depth]'
 fi
 candidate_age=$fixture_age
-if [[ $check == live-explore ]]; then
+if [[ $frontier_check == true ]]; then
     candidate_age=30.0
 fi
 
@@ -111,7 +120,13 @@ if [[ $check == planner-* || $check == live-envelope ]]; then
     pids+=("$!")
 fi
 
-if [[ $check == live-explore ]]; then
+if [[ $check == live-obstacle ]]; then
+    ros2 run ros_gz_bridge parameter_bridge /world/forest_warehouse/create@ros_gz_interfaces/srv/SpawnEntity \
+        --ros-args -r __node:=warehouse_obstacle_bridge >"$logs/spawn.log" 2>&1 &
+    pids+=("$!")
+fi
+
+if [[ $frontier_check == true ]]; then
     exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
     planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
     localization=(-r health/localization:=/forestpilot/health/localization)

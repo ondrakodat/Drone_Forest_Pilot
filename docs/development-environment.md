@@ -734,10 +734,30 @@ stamp remained unchanged. The recorder measured 820.17 ms between advancing
 clock messages around inhibition. The earlier 200 ms lease expired and
 the adapter stopped. PX4 confirmed Hold, landed and disarmed.
 
-Arrival at a live observation pose and the effect of a new obstacle detected
-by live sensors remain pending. The separate `planner-revalidate` run
-exercises a blocked corridor using a synthetic occupancy revision.
+Arrival at a live observation pose remains pending. In a further run PX4
+reported Offboard and accepted six map renewals while the command was
+pending. Both paired service replies missed the original deadline, and
+the adapter withheld trajectory setpoints.
 [Repeat the warehouse exploration probe](../simulation/README.md#exercise-a-live-exploration-leg)
+
+### Sensor-detected obstacle in PX4 SITL
+
+The `live-obstacle` probe started an explorer-selected leg on a live
+warehouse map. After PX4 confirmed Offboard and the adapter emitted five
+setpoints, the fixture spawned a static 0.18 × 0.18 × 0.48 m box near the
+planned endpoint. The box sat beside the centerline and inside the padded
+swept envelope. Gazebo generated the sensor returns and the ordinary ROS
+mapper detected the change. [Gazebo entity creation](https://gazebosim.org/api/sim/8/entity_creation.html)
+
+In the recorded run, voxels `(43, 44, 11)` and `(43, 44, 12)` changed
+from free to occupied. The supervisor rejected the stopping envelope at
+voxel `(43, 44, 11)`. The adapter emitted six setpoints after the spawn
+request while the scene change propagated. The observed interval from
+the spawn request to inhibition was **348.88 ms**. The interval from
+receipt of the occupied revision's mapper diagnostic to receipt of the
+adapter inhibition diagnostic was **27.71 ms**. Setpoints stayed quiet
+after confirmed Hold. PX4 landed and disarmed.
+[Repeat the sensor-detected obstacle check](../simulation/README.md#verify-hold-after-a-sensor-detected-obstacle)
 
 ## Live depth coverage in PX4 SITL
 

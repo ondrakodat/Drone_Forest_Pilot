@@ -60,6 +60,7 @@ and ended with landing and disarm.
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | PX4 confirmed Offboard for a 0.290 m observation leg, accepted five map renewals in flight and moved 0.102 m. An 820 ms gap in the simulation clock exhausted the permission. PX4 confirmed Hold, landed and disarmed. |
+| Obstacle detected by live warehouse sensors | After PX4 confirmed Offboard, a box spawned in Gazebo turned two free voxels in the flight envelope into occupied voxels. The supervisor rejected the occupied stopping envelope. The adapter stopped 348.88 ms after the spawn request and PX4 confirmed Hold, landed and disarmed. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
 | Map update with the Offboard reply delayed | In PX4 SITL, the adapter accepted a renewed revision in 17.97 ms while PX4 reported Offboard and the command reply was held. Setpoints and movement followed release of the reply. |
@@ -70,6 +71,7 @@ and ended with landing and disarm.
 [Live warehouse and forest runs](docs/development-environment.md#panoramic-lidar-coverage-by-direction) ·
 [Planner timing](docs/development-environment.md#planner-dispatch-on-matching-live-inputs) ·
 [Live exploration probe](simulation/README.md#exercise-a-live-exploration-leg) ·
+[Sensor-detected obstacle check](simulation/README.md#verify-hold-after-a-sensor-detected-obstacle) ·
 [Native decoding measurements](docs/development-environment.md#native-occupancy-decoding) ·
 [Repeat the warehouse test](simulation/README.md#compare-forward-and-panoramic-lidar)
 
