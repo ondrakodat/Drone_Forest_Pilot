@@ -349,12 +349,20 @@ class NavigationGuard:
         if refresh_due and window.in_flight is None and self.clearance.service_is_ready():
             future = self.clearance.call_async(CheckClearance.Request(candidate=candidate))
             window.in_flight = Received(future, steady_now)
+            if window is self.map_window:
+                future.add_done_callback(lambda completed: self.map_clearance_ready(window, completed))
         if proof is not None and proof.value.result != CLEAR:
             return None, proof.value.detail or "independent clearance rejected the candidate"
         if proof is not None and (proof.value.trajectory_id != candidate.trajectory_id
                                   or proof.value.map_revision != candidate.map_revision):
             return None, "independent clearance belongs to a different candidate or map"
         return (proof.value, "") if proof is not None else (None, "waiting for independent clearance")
+
+    def map_clearance_ready(self, window, completed):
+        if (window is self.map_window and window.in_flight is not None
+                and window.in_flight.value is completed and not completed.cancelled()
+                and completed.exception() is None):
+            self.node.check()
 
     def try_successor(self, candidate, snapshot, odometry, now, steady_now):
         staged = self.successor
