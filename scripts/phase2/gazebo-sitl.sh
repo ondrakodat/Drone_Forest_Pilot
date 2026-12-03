@@ -3,7 +3,8 @@ set -euo pipefail
 
 export PX4_GZ_WORLD="forest_${FOREST_SCENARIO}"
 world_file="${XDG_DATA_HOME}/${PX4_GZ_WORLD}.sdf"
-python3 /simulation/generate_world.py "$FOREST_SCENARIO" "$world_file"
+python3 /simulation/generate_world.py "$FOREST_SCENARIO" "$world_file" \
+    --lidar-scan "${FORESTPILOT_LIDAR_SCAN:-forward}"
 
 share=/opt/px4-gazebo/share/gz
 export GZ_SIM_RESOURCE_PATH="$share/models"

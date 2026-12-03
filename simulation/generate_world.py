@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from math import cos, sin
+from math import cos, pi, sin
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -16,6 +16,11 @@ WORLD_SYSTEMS = {
     "navsat": "NavSat",
     "magnetometer": "Magnetometer",
     "sensors": "Sensors",
+}
+LIDAR_SCANS = {
+    "forward": ((181, -0.9, 0.9), (13, -0.22, 0.22)),
+    "panoramic": ((145, -pi, pi), (17, -1.4, 1.4)),
+    "panoramic-upper": ((145, -pi, pi), (17, -0.22, 1.4)),
 }
 
 
@@ -67,7 +72,7 @@ def add_tree(world, index, x, y, radius, height):
         )
 
 
-def add_lidar(vehicle):
+def add_lidar(vehicle, scan_profile):
     link = element(vehicle, "link", name="lidar_link")
     element(link, "pose", "0.16 0 0.34 0 0 0", relative_to="base_link")
     inertial = element(link, "inertial")
@@ -87,19 +92,19 @@ def add_lidar(vehicle):
     element(sensor, "always_on", "true")
     lidar = element(sensor, "lidar")
     scan = element(lidar, "scan")
-    for name, samples, angle in (("horizontal", 181, 0.9), ("vertical", 13, 0.22)):
+    for name, (samples, minimum, maximum) in zip(("horizontal", "vertical"), LIDAR_SCANS[scan_profile]):
         axis = element(scan, name)
         element(axis, "samples", samples)
         element(axis, "resolution", 1)
-        element(axis, "min_angle", -angle)
-        element(axis, "max_angle", angle)
+        element(axis, "min_angle", minimum)
+        element(axis, "max_angle", maximum)
     ranges = element(lidar, "range")
     element(ranges, "min", 0.2)
     element(ranges, "max", 20.0)
     element(ranges, "resolution", 0.01)
 
 
-def generate_world(scenario, layout):
+def generate_world(scenario, layout, lidar_scan="forward"):
     sdf = ET.Element("sdf", version="1.9")
     world = element(sdf, "world", name=f"forest_{scenario}")
     physics = element(world, "physics", name="forest_step", type="ignored")
@@ -147,7 +152,7 @@ def generate_world(scenario, layout):
     vehicle = element(world, "model", name="x500_depth_0")
     element(vehicle, "pose", "0 0 0.25 0 0 0")
     element(element(vehicle, "include", merge="true"), "uri", "model://x500_depth")
-    add_lidar(vehicle)
+    add_lidar(vehicle, lidar_scan)
     odometry = element(
         vehicle, "plugin", filename="gz-sim-odometry-publisher-system", name="gz::sim::systems::OdometryPublisher",
     )
@@ -169,8 +174,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=layouts)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--lidar-scan", default="forward", choices=LIDAR_SCANS)
     args = parser.parse_args()
-    generate_world(args.scenario, layouts[args.scenario]).write(
+    generate_world(args.scenario, layouts[args.scenario], args.lidar_scan).write(
         args.output, encoding="utf-8", xml_declaration=True
     )
 
