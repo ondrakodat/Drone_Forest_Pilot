@@ -624,6 +624,7 @@ Selected-target follow now has separate verification from dynamic avoidance.
 - [x] Reject a delayed successful clearance response after the pending successor's map revision changes.
 - [x] Measure live depth coverage of an airborne follow envelope in the forest and warehouse.
 - [x] Compare live map coverage and ray update latency with optional LiDAR.
+- [x] Measure directional hover coverage and near returns with panoramic LiDAR in PX4 SITL.
 - [x] Report why the selected follow goal is withheld through retained ROS diagnostics.
 - [ ] Establish observed free coverage of the full follow envelope and verify sustained follow with a live map.
 - [ ] Integrate onboard detection and identity tracking for people and vehicles.

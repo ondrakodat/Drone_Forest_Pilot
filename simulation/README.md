@@ -42,7 +42,7 @@ The bridged camera streams preserve the upstream Gazebo frame ID. The camera
 processor publishes normalized RGB and depth in `oakd_optical_frame` and
 projects depth into `sensors/depth/points`. A static transform places the
 optical frame at the shared simulated lens origin relative to `base_link`.
-The simulated LiDAR scans 181 horizontal directions and 13 vertical
+By default the simulated LiDAR scans 181 horizontal directions and 13 vertical
 directions at 12 Hz over a 0.2–20 m range. The LiDAR processor publishes
 filtered XYZ to `/forestpilot/sensors/points` in `base_link`.
 [Sensor frames and mounts](../docs/architecture/coordinate-systems.md)
@@ -472,8 +472,41 @@ docker compose -f simulation/compose.yaml down
 
 Repeat in a fresh instance with `FORESTPILOT_MAPPING_LIDAR=1` on the `up`
 command to include the Gazebo X500 LiDAR. The probe allows up to 90 seconds
-of wall time for takeoff to settle in Hold in slower headless simulations.
+of wall time to settle in Hold and up to 120 seconds to confirm landing
+and disarm in slower headless simulations.
 [Coverage observations](../docs/development-environment.md#live-depth-coverage-in-px4-sitl)
+
+### Compare forward and panoramic LiDAR
+
+For the second run, set `FORESTPILOT_LIDAR_SCAN=panoramic` when starting
+Compose. The profile uses 145 azimuth samples across 360° and 17 elevation
+samples from −1.4 to +1.4 radians. All profiles use the same LiDAR mount,
+range and update rate. The default `forward` profile uses 181 × 13 samples
+across ±0.9 radians in azimuth and ±0.22 radians in elevation.
+The experimental `panoramic-upper` profile uses the same sampling counts
+as `panoramic` and limits the lower elevation to −0.22 radians.
+[Gazebo LiDAR scan settings](https://gazebosim.org/docs/harmonic/sensors/#lidar-sensor)
+
+```bash
+FOREST_SCENARIO=warehouse FORESTPILOT_MAPPING_LIDAR=1 FORESTPILOT_LIDAR_SCAN=panoramic \
+  docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh live-envelope
+docker compose -f simulation/compose.yaml down
+```
+
+`LIVE_SECTOR` counts observations of hover voxels across 12 map revisions.
+The probe assigns each voxel to the largest offset from the vehicle,
+using the horizontal heading for front, rear, left and right and world
+vertical for above and below. `LIVE_SCAN` verifies that the raw panoramic
+scans include returns from behind the sensor and reports near downward
+returns within 0.65 m. Compare the sector proportions because the exact
+hover poses can intersect different voxels.
+`LIVE_PERMISSION` counts approved trajectory and map revision pairs.
+`LIVE_GATE` summarizes the follower, planner and safety reports seen
+during the sampled map revisions. The probe timestamps the generated
+selected track from live odometry. To run the primary stack in follow
+mode during a probe, set `FORESTPILOT_FOLLOW_TARGET_ID=7` on the Compose
+`up` command. The primary stack and the probe use separate ROS namespaces.
 
 ## Standalone X500 startup check
 

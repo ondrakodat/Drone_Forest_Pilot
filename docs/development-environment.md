@@ -584,3 +584,66 @@ inputs left the map unchanged. Fresh depth still updated with an invalid
 LiDAR scan. A recovered LiDAR return mapped with depth absent, from its
 own translated origin, and left the cells beyond the hit unknown.
 [Repeat the live depth coverage check](../simulation/README.md#measure-the-live-follow-envelope)
+
+## Panoramic LiDAR coverage by direction
+
+On 2026-12-03, the X500 collected 12 airborne map revisions per run in
+PX4 Hold, with the live depth camera and LiDAR enabled. The probe counted
+hover voxels in six sectors and evaluated the full vehicle envelope on a
+0.30 m approach. Sector counts are observations across revisions, so
+repeated voxels contribute to each applicable revision. The hover poses
+and grid intersections varied between runs.
+
+| Scene | LiDAR scan | Rear observations free | Above observations unknown | Approach results |
+| --- | --- | ---: | ---: | --- |
+| Open forest | Forward | 0 of 120 | 216 of 240 | 12 unknown |
+| Open forest | Panoramic | 226 of 312 | 192 of 240 | 12 occupied |
+| Open forest | Panoramic upper | 108 of 120 | 175 of 240 | 12 unknown |
+| Warehouse | Forward | 0 of 72 | 168 of 240 | 12 unknown |
+| Warehouse | Panoramic | 144 of 168 | 0 of 240 | 12 occupied |
+| Warehouse | Panoramic upper | 147 of 147 | 0 of 240 | 12 clear |
+
+The panoramic open-forest run received up to 593 valid rear returns per
+scan. Its side sectors gained free coverage and its hover envelope
+contained occupied cells alongside the remaining unknown space. The
+clearance result gives occupied voxels priority when both states occur
+in the swept volume. A repeat in the open forest again had 12 occupied
+approaches and recorded up to 166 downward returns within 0.65 m. The
+upper profile recorded zero such returns and zero occupied hover
+observations in the same scene. Most of the overhead sector remained
+unknown.
+
+The panoramic warehouse run observed every hover voxel, including the
+space above. It recorded 68 free and 12 occupied voxels per revision.
+The sensor saw up to 167 downward returns within 0.65 m during hover
+near the center of the empty aisle. That range at the measured altitude
+is consistent with returns from the X500's own geometry.
+
+The upper profile had zero downward returns within 0.65 m and every
+hover voxel in the warehouse was observed free. All 12 approaches passed
+the swept-volume geometry check. The ROS safety supervisor issued zero
+positive motion permissions during those samples, and PX4 remained in
+Hold. The vehicle then landed and the probe confirmed disarm.
+
+A repeat also found 12 clear approaches and zero motion permissions.
+Across the 12 map samples, the follower reported a stale or future-dated
+track six times, an unavailable track five times and a ready goal once.
+The planner waited for a goal ten times and for a goal on the latest map
+revision twice. Safety reported the withdrawn candidate and an emergency
+from an expired vehicle link while armed.
+
+The probe then timestamped each generated track with its acquired
+odometry pose and ran Compose in follow mode so the independent
+explorer was idle. In that run, all 12 approaches stayed geometrically
+clear and the follower reported a ready goal in four samples. The
+planner still reported waiting for a goal in all 12 samples, and the
+supervisor again recorded an expired link while armed and granted zero
+trajectory revisions. PX4 landed and the probe confirmed disarm. The
+changes were exercised together in one run.
+
+In the first full panoramic warehouse run, PX4 also logged disarm after
+landing. The probe did not receive ROS status confirmation within 60
+seconds. The live probe now waits up to 120 seconds for that confirmation.
+The default forward profile produced byte-identical SDF for all eight
+checked-in layouts.
+[Repeat the panoramic scan comparison](../simulation/README.md#compare-forward-and-panoramic-lidar)
