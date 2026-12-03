@@ -60,7 +60,9 @@ occupancy revision.
   binding in armed Hold or owned Offboard while the previous lease is
   still valid. This includes Offboard telemetry received ahead of the
   associated pending command reply. Trajectory setpoints require both the
-  successful reply and matching mode telemetry.
+  successful reply and matching mode telemetry. Renewing a grant or binding
+  a cleared revision requires a later ROS stamp. Repeated samples at the
+  same sim time leave the original steady-clock deadline in effect.
 
 ## Consequences
 

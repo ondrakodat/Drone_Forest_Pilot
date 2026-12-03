@@ -404,6 +404,9 @@ class NavigationGuard:
         return (lease.trajectory_id == candidate.trajectory_id and lease.map_revision == candidate.map_revision
                 and issued <= now < expires and 0 <= steady_now - self.last_grant.steady < expires - issued)
 
+    def newer_grant_stamp(self, now):
+        return self.last_grant is None or now > stamp_ns(self.last_grant.value.header.stamp)
+
     def revalidate_map(self, candidate, snapshot, planner, odometry, now, steady_now):
         if not self.current_grant(candidate, now, steady_now):
             return candidate, None, "map revalidation exceeded the previous lease"
@@ -421,6 +424,8 @@ class NavigationGuard:
         proof, detail = self.independent_proof(revised, now, steady_now, self.map_window)
         if proof is None:
             return candidate, None, "" if detail == "waiting for independent clearance" else detail
+        if not self.newer_grant_stamp(now):
+            return candidate, None, ""
 
         self.clearance_window.reset(self.clearance)
         self.clearance_window, self.map_window = self.map_window, ClearanceWindow()
@@ -542,6 +547,8 @@ class NavigationGuard:
             if expires <= now:
                 denial = "candidate or clearance has reached its deadline"
                 expires = 0
+            elif self.allow_map_revalidation and not self.newer_grant_stamp(now):
+                return
         permission = NavigationPermission(
             header=safety.header, trajectory_id=identity, map_revision=revision, granted=not denial,
             expires_at=Time(nanoseconds=expires).to_msg(), detail=denial,
