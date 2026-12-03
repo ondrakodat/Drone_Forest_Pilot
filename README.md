@@ -8,8 +8,46 @@ plan motion through observed free space. Gazebo and PX4 provide inputs
 through ROS 2 adapters. Forest layouts and an indoor warehouse exercise the
 same mapping and navigation core.
 
-[Quick start](#quick-start) · [Current capabilities](#current-capabilities) ·
+[Live map](#live-map-from-px4-sitl) · [Test results](#verified-test-results) ·
+[Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Roadmap](#roadmap)
+
+## Live map from PX4 SITL
+
+![Recorded warehouse occupancy map. The left panel shows a 3D cutaway of free and occupied voxels, and the right panel shows a horizontal section at 2.6 metres. The X500 pose and live voxel count update as the simulation advances.](docs/media/warehouse-live-map.gif)
+
+This shortened replay uses real `/forestpilot/mapping/occupancy` messages
+from the Gazebo warehouse and the corresponding PX4 SITL run. The map uses
+depth and panoramic LiDAR returns. Teal marks observed free space, orange
+marks occupied voxels, and dark cells in the horizontal section mark unknown
+space. The white marker follows the X500 pose.
+
+On an Ubuntu desktop that shares the running mapper's ROS graph, source the
+workspace and open the live RViz view. The mapper publishes 3D markers and a
+horizontal slice in `odom`. Turn on **Horizontal slice** or **Depth returns**
+to inspect the map alongside its sensor input.
+
+```bash
+ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
+```
+
+[Run the live mapping check and open the RViz view](simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+## Verified test results
+
+![Verification charts. Median C++ depth and LiDAR updates fell from 4.82 to 4.17 milliseconds. The upper panoramic LiDAR profile gave 12 clear approaches out of 12 in the warehouse and 12 unknown out of 12 in the open forest.](docs/media/verification-results.png)
+
+| Verification | Recorded result |
+| --- | --- |
+| Clean ROS 2 Jazzy workspace | 12 packages built and 64 tests passed. |
+| C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
+| Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
+| Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
+| Controlled PX4 follow and map handoff | Separate fixtures exercised bounded follow, Hold on track loss, and rejection of a delayed clearance response for a superseded map revision. |
+
+[Detailed verification and timings](docs/development-environment.md#voxel-ray-traversal-timing) ·
+[Live warehouse and forest runs](docs/development-environment.md#panoramic-lidar-coverage-by-direction) ·
+[Repeat the warehouse test](simulation/README.md#compare-forward-and-panoramic-lidar)
 
 ## Quick start
 
@@ -40,9 +78,9 @@ suite. [Development environment](docs/development-environment.md)
 | --- | --- |
 | Sensor and localization monitoring | Validates IMU and odometry frames, samples and timestamps. Reports invalid or stale input, including when simulation time pauses. |
 | Localization in RViz | Visualizes the accepted Gazebo pose and vehicle orientation with acquisition-stamped TF. The launch accepts a replaceable odometry source. |
-| Camera and LiDAR processing | Projects calibrated metric depth into optical XYZ and transforms filtered LiDAR returns into the configured ROS frame. |
+| Camera and LiDAR processing | Projects calibrated depth into optical XYZ and transforms filtered LiDAR returns at acquisition time. The simulator offers forward and panoramic scan profiles. |
 | Gazebo Harmonic | Seven forest layouts and an indoor warehouse run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
-| 3D mapping | Builds a sparse occupancy map from depth and acquisition-time TF, with batched C++ updates for hits and free-space rays. RViz shows free and occupied voxels, map bounds and a horizontal slice. |
+| 3D mapping | Fuses depth and optional LiDAR into a sparse occupancy map. C++ integrates hits and free-space rays and builds map products for ROS and RViz. |
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
 | Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
 | Selected-target follow | Uses an external position track to propose bounded, direct approach goals at the current altitude. Withdraws the goal when the track expires, the approach is blocked, or the target reaches the stand-off distance. |

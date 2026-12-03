@@ -647,3 +647,22 @@ seconds. The live probe now waits up to 120 seconds for that confirmation.
 The default forward profile produced byte-identical SDF for all eight
 checked-in layouts.
 [Repeat the panoramic scan comparison](../simulation/README.md#compare-forward-and-panoramic-lidar)
+
+### Map recording for the README
+
+The warehouse rerecording on 2026-12-03 captured 87 successive
+`/forestpilot/mapping/occupancy` revisions across 21.23 seconds of simulation
+time. It used the `panoramic-upper` LiDAR profile and live depth data. The
+README animation shows 36 frames from that capture, with a 3D cutaway and a
+horizontal section at 2.6 m in `odom`. The white marker follows the latest
+normalized odometry pose. The timing is shortened for the replay.
+
+The same PX4 SITL run sampled 12 airborne approaches and reported 12
+geometrically clear corridors, zero positive motion permissions and zero
+Offboard setpoints. Its last sampled envelope map had 18,152 observed
+voxels. PX4 landed and the probe confirmed disarm.
+
+A separate clean ROS 2 Jazzy build on the same date built all 12
+packages and passed 64 tests. The ROS launch, live Gazebo bridge and PX4
+DDS smoke checks also passed.
+[Watch the map recording](../README.md#live-map-from-px4-sitl)
