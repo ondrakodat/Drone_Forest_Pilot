@@ -373,14 +373,16 @@ class FollowFixture(Fixture):
         self.motion_started = None
         self.goal_withdrawn_at = None
         node.create_subscription(ExplorationTarget, scope + "follow/target", self.record_goal, RETAINED)
-        node.create_subscription(TrajectoryCandidate, scope + "planning/candidate",
-                                 lambda msg: self.data.update(follow_candidate=msg), RETAINED)
+        node.create_subscription(TrajectoryCandidate, scope + "planning/candidate", self.record_candidate, RETAINED)
 
     def record_goal(self, goal):
         self.data["follow_goal"] = goal
         if not goal.target_id and self.plan is not None:
             self.goal_withdrawn_at = monotonic_ns()
             self.withdraw()
+
+    def record_candidate(self, message):
+        self.data["follow_candidate"] = message
 
     def track_header(self):
         return self.header()
@@ -679,6 +681,8 @@ class LiveEnvelopeFixture(FollowFixture):
                                      lambda msg: self.data.update(live_lidar=msg), qos_profile_sensor_data)
         self.granted = set()
         self.last_track_observation = 0
+        self.goal_received = {}
+        self.candidate_received = {}
         node.create_subscription(NavigationPermission, BASE + "safety/navigation_permission", self.record_grant, 5)
 
     def track_header(self):
@@ -695,6 +699,16 @@ class LiveEnvelopeFixture(FollowFixture):
     def record_grant(self, lease):
         if lease.granted:
             self.granted.add((lease.trajectory_id, lease.map_revision))
+
+    def record_goal(self, goal):
+        super().record_goal(goal)
+        if goal.target_id:
+            self.goal_received.setdefault(goal.map_revision, monotonic_ns())
+
+    def record_candidate(self, message):
+        super().record_candidate(message)
+        if message.trajectory_id:
+            self.candidate_received.setdefault(message.map_revision, monotonic_ns())
 
     def record_mapping(self, message):
         if message.status:
@@ -734,6 +748,7 @@ class LiveEnvelopeFixture(FollowFixture):
         close_down_returns = []
         ray_timings = []
         gates = {"follow": Counter(), "planner": Counter(), "safety": Counter()}
+        sampled_revisions = set()
         latest = 0
         since_mode = len(self.mode_changes)
 
@@ -749,6 +764,7 @@ class LiveEnvelopeFixture(FollowFixture):
         for _ in range(12):
             message, metrics = self.wait(fresh_map, "did not receive a new airborne map with diagnostics", timeout=8)
             latest = message.revision
+            sampled_revisions.add(latest)
             depth = int(metrics.get("depth_clouds", "1"))
             lidar = int(metrics.get("lidar_clouds", "0"))
             sources.update(depth=depth, lidar=lidar, fused=bool(depth and lidar))
@@ -805,6 +821,14 @@ class LiveEnvelopeFixture(FollowFixture):
             "the envelope probe must observe the stock PX4 Hold"
         )
         print(f"LIVE_PERMISSION: granted_trajectory_revisions={len(self.granted)} setpoints={len(self.setpoints)}", flush=True)
+        matched_revisions = sampled_revisions & self.goal_received.keys() & self.candidate_received.keys()
+        delays = [self.candidate_received[revision] - self.goal_received[revision] for revision in matched_revisions]
+        delays_ms = [delay / 1e6 for delay in delays if delay >= 0]
+        if delays_ms:
+            print(f"LIVE_PLANNING: matched={len(delays_ms)} of 12 "
+                  f"goal_to_candidate_ms_median={median(delays_ms):.3f} max={max(delays_ms):.3f}", flush=True)
+        else:
+            print("LIVE_PLANNING: matched=0 of 12", flush=True)
         for gate, counts in gates.items():
             for detail, samples in counts.most_common(3):
                 print(f"LIVE_GATE: {gate} samples={samples} detail={detail}", flush=True)

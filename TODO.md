@@ -732,6 +732,7 @@ Start with A* over a 3D occupancy representation.
 - [x] Account for acceleration limits.
 - [x] Select a valid trajectory.
 - [x] Replan when obstacles or localization change.
+- [x] Dispatch promptly when a map and goal for the same revision become available.
 
 ## 13.3 Trajectory validation
 

@@ -38,6 +38,11 @@ and fit a bounded amount of observed space.
   Clear the candidate when inputs expire, the goal is withdrawn or the ROS
   clock resets. The candidate ID and map revision tie the proposal to the
   independent clearance request.
+- Dispatch the first matching map and goal pair when either input arrives.
+  Limit this immediate dispatch to once per revision and at most once per
+  configured planning interval. Restart the periodic timer after a dispatch
+  so it can continue reevaluating pose, velocity, input freshness and
+  trajectory handoff.
 
 ## Consequences
 

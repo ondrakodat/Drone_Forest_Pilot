@@ -108,6 +108,7 @@ class PathPlanner(Node):
         self.map = self.odometry = self.health = self.goal = None
         self.last_revision = self.trajectory_id = self.last_plan_at = 0
         self.last_request = self.last_status = None
+        self.last_dispatch = None
         self.current_plan = self.pending_plan = self.permission = self.vehicle = None
         self.clock_reset = self.get_clock().create_jump_callback(
             JumpThreshold(min_forward=None, min_backward=Duration(nanoseconds=-1), on_clock_change=True),
@@ -126,12 +127,14 @@ class PathPlanner(Node):
             self.successors = self.create_publisher(TrajectoryCandidate, "planning/successor", 1)
             self.create_subscription(NavigationPermission, "safety/navigation_permission", self.receive_permission, 5)
             self.create_subscription(VehicleState, "vehicle/state", self.receive_vehicle, 5)
-        self.create_timer(seconds_parameter(self, "update_period_sec", 0.1), self.update, clock=self.steady)
+        self.update_timer = self.create_timer(seconds_parameter(self, "update_period_sec", 0.1),
+                                              self.update, clock=self.steady)
 
     def reset_epoch(self, _):
         self.map = self.odometry = self.health = self.goal = None
         self.permission = self.vehicle = None
         self.last_request = None
+        self.last_dispatch = None
         self.clear(NavigationStatus.INACTIVE, "ROS clock reset")
 
     def receive_map(self, msg):
@@ -149,6 +152,7 @@ class PathPlanner(Node):
             return
         self.last_revision = msg.revision
         self.map = (snapshot, self.steady.now().nanoseconds) if snapshot.observed_count else None
+        self.dispatch_matching_inputs()
 
     def receive_odometry(self, msg):
         self.odometry = msg, self.steady.now().nanoseconds
@@ -172,6 +176,25 @@ class PathPlanner(Node):
         if self.goal is None:
             self.last_request = None
             self.clear(NavigationStatus.INACTIVE, "waiting for a navigation goal")
+        else:
+            self.dispatch_matching_inputs()
+
+    def dispatch_matching_inputs(self):
+        """Plan once when a new map and goal pair is ready, regardless of arrival order."""
+        if self.map is None or self.goal is None:
+            return
+        snapshot, target = self.map[0], self.goal[0]
+        revision = snapshot.revision
+        if target.map_revision != revision:
+            return
+        now = self.steady.now().nanoseconds
+        if self.last_dispatch is not None:
+            last_revision, last_time = self.last_dispatch
+            if revision == last_revision or now - last_time < self.update_timer.timer_period_ns:
+                return
+        self.last_dispatch = revision, now
+        self.update()
+        self.update_timer.reset()
 
     def require_fresh(self, ros_now, steady_now):
         for item, name in ((self.map, "map"), (self.odometry, "odometry"),
