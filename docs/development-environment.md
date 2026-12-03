@@ -601,10 +601,13 @@ The `priming-map` fixture renews the permission for a stationary candidate
 in PX4 Hold after an Offboard start request. In the 2026-12-03 runs, the
 adapter bound the independently cleared map revision 82.41 ms, 134.76 ms and
 88.60 ms after publication. The first trajectory setpoint followed
-confirmed Offboard, and the X500 moved more than 0.18 m. The final fixture
+confirmed Offboard, and the X500 moved more than 0.18 m. A subsequent fixture
 exercise bound the clear revision in 23.52 ms and inserted an occupied voxel
 after movement started. The adapter stopped setpoints in 18.77 ms with
 zero late setpoints. PX4 confirmed Hold, landed and disarmed.
+The verification on the latest adapter bound a clear revision in 15.57 ms
+and inhibited setpoints in 7.51 ms after the occupied revision, again with
+zero late setpoints and confirmed Hold, landing and disarm.
 
 The 2026-12-03 `planner-revalidate` run renewed two clear revisions in
 118.21 ms and 117.13 ms. The two legs moved the X500 0.39 m. An occupied
@@ -722,6 +725,14 @@ A subsequent headless run used separate state and perception bridges and
 longest interval between advancing clock messages was 84.37 ms, and the
 adapter accepted six renewed revisions. PX4 reported Offboard, but the
 service acknowledgement timed out before the adapter could send setpoints.
+
+With the retry and clock handling in place, the latest warehouse run
+confirmed Offboard for a 0.290 m leg. It kept the goal, accepted five live
+map renewals in Offboard and measured 0.102 m of displacement. The next
+map arrived and its independent clearance succeeded while the ROS clock
+stamp remained unchanged. The recorder measured 820.17 ms between advancing
+clock messages around inhibition. The earlier 200 ms lease expired and
+the adapter stopped. PX4 confirmed Hold, landed and disarmed.
 
 Arrival at a live observation pose and the effect of a new obstacle detected
 by live sensors remain pending. The separate `planner-revalidate` run
