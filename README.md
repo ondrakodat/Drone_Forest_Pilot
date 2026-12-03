@@ -63,6 +63,7 @@ and ended with landing and disarm.
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 23.52 ms. A later blocked revision inhibited setpoints in 18.77 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
 | Map update with the Offboard reply delayed | In PX4 SITL, the adapter accepted a renewed revision in 17.97 ms while PX4 reported Offboard and the command reply was held. Setpoints and movement followed release of the reply. |
+| Offboard command reply withheld | The adapter bound a new revision in 11.24 ms and received a matching reply from its single retry while the first reply stayed withheld. PX4 then moved after confirmation, returned to Hold, landed and disarmed. |
 | Controlled PX4 follow and map handoff | A passing two-leg run moved the X500 0.39 m. Two reruns ended before the blocked update because handoff or PX4 telemetry expired. The separate delayed-clearance fixture rejected the obsolete candidate. |
 
 [Detailed verification and timings](docs/development-environment.md#voxel-ray-traversal-timing) ·

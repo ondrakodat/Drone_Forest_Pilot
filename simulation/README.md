@@ -482,6 +482,10 @@ telemetry. It publishes a harmless revision and requires independently
 renewed permission to bind while the reply is held. Motion starts only
 after release of the reply.
 
+Run `lost-offboard-reply` to hold the first response until after movement
+is authorized by a successful reply to the single retry. The probe also
+requires the adapter to accept a harmless map revision during the wait.
+
 ## Exercise a live exploration leg
 
 Run the warehouse probe in a fresh isolated Compose instance with normal

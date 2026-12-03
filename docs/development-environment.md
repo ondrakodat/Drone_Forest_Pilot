@@ -642,6 +642,17 @@ PX4 then confirmed Offboard, moved more than 0.18 m, confirmed Hold after
 withdrawal, landed and disarmed.
 [Repeat the pending Offboard check](../simulation/README.md#verify-map-revalidation-during-follow)
 
+### Offboard retry while the first reply is withheld
+
+The `lost-offboard-reply` test keeps the first accepted reply withheld
+through the retry. PX4 reports Offboard, and the adapter accepts a new
+independently cleared map revision in 11.24 ms. After a single retry,
+the adapter receives a paired service reply, confirms the reported mode and
+starts publishing trajectory setpoints. The X500 moves more than 0.18 m,
+confirms Hold after withdrawal, lands and disarms. The original four-second
+confirmation deadline remains in effect.
+[Repeat the lost reply check](../simulation/README.md#verify-map-revalidation-during-follow)
+
 ## Map update during a pending successor
 
 On 2026-12-02, the `pending-map` PX4 SITL fixture held the real clearance

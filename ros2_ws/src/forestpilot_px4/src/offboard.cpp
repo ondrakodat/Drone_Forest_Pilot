@@ -100,6 +100,8 @@ struct ModeCommand
   uint32_t code;
   CommandClient::FutureAndRequestId future;
   int64_t deadline;
+  int64_t retry_at;
+  std::optional<CommandClient::FutureAndRequestId> retry{};
   bool acknowledged{false};
 };
 
@@ -496,6 +498,9 @@ private:
   {
     if (pending_) {
       commands_->remove_pending_request(pending_->future.request_id);
+      if (pending_->retry) {
+        commands_->remove_pending_request(pending_->retry->request_id);
+      }
       pending_.reset();
     }
   }
@@ -513,11 +518,8 @@ private:
     }
   }
 
-  bool send(uint8_t mode, uint64_t id, int64_t tick, int64_t steady, int64_t deadline)
+  px4_msgs::srv::VehicleCommand::Request::SharedPtr mode_request(uint8_t mode, int64_t tick) const
   {
-    if (epoch_changed_.load() || !commands_->service_is_ready() || steady >= deadline) {
-      return false;
-    }
     auto request = std::make_shared<px4_msgs::srv::VehicleCommand::Request>();
     auto & command = request->request;
     command.timestamp = static_cast<uint64_t>(tick / 1000);
@@ -535,10 +537,20 @@ private:
       command.param2 = mode == kHold ? 4.0f : 6.0f;
       command.param3 = mode == kHold ? 3.0f : 0.0f;
     }
+    return request;
+  }
+
+  bool send(uint8_t mode, uint64_t id, int64_t tick, int64_t steady, int64_t deadline)
+  {
+    if (epoch_changed_.load() || !commands_->service_is_ready() || steady >= deadline) {
+      return false;
+    }
+    const auto request = mode_request(mode, tick);
     cancel_command();
     try {
       pending_.emplace(ModeCommand{
-        mode, id, command.command, commands_->async_send_request(request), deadline});
+        mode, id, request->request.command, commands_->async_send_request(request), deadline,
+        steady + (deadline - steady) / 2});
     } catch (const rclcpp::exceptions::RCLError &) {
       report("rejected", "PX4 command service could not send the request", tick, id, mode, true);
       return false;
@@ -563,8 +575,16 @@ private:
       }
       return;
     }
-    if (!pending_->acknowledged && pending_->future.wait_for(0ns) == std::future_status::ready) {
-      const auto response = pending_->future.get();
+    CommandClient::FutureAndRequestId * reply = nullptr;
+    if (!pending_->acknowledged) {
+      if (pending_->future.wait_for(0ns) == std::future_status::ready) {
+        reply = &pending_->future;
+      } else if (pending_->retry && pending_->retry->wait_for(0ns) == std::future_status::ready) {
+        reply = &*pending_->retry;
+      }
+    }
+    if (reply) {
+      const auto response = reply->get();
       if (!response || response->reply.command != pending_->code ||
         response->reply.result != Ack::VEHICLE_CMD_RESULT_ACCEPTED)
       {
@@ -584,7 +604,19 @@ private:
     }
     if (pending_->acknowledged && status && status->nav_state == mode) {
       report("confirmed", "PX4 telemetry confirmed the requested mode", tick, id, mode);
-      pending_.reset();
+      cancel_command();
+    } else if (!pending_->acknowledged && mode == kOffboard && steady >= pending_->retry_at &&
+      session_ && session_->identity == id && owns_mode_ && armed(status) && !status->failsafe &&
+      status->nav_state == kOffboard && authorized(tick, steady) && commands_->service_is_ready())
+    {
+      // Reconfirm the mode PX4 already reports, preserving the original deadline and reply.
+      pending_->retry_at = pending_->deadline;
+      try {
+        pending_->retry.emplace(commands_->async_send_request(mode_request(mode, tick)));
+        report("retried", "PX4 Offboard command retried while awaiting acknowledgement", tick, id, mode);
+      } catch (const rclcpp::exceptions::RCLError &) {
+        report("retry_failed", "PX4 command service could not retry the Offboard request", tick, id, mode, true);
+      }
     }
   }
 

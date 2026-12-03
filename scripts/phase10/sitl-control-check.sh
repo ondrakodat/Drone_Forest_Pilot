@@ -37,11 +37,12 @@ navigation_inputs='[imu]'
 if [[ $check == handoff || $check == pending-map || $check == planner-* || $check == live-explore ]]; then
     handoff=true
 fi
-if [[ $check == pending-map || $check == priming-map || $check == pending-offboard-map || $check == planner-* ]]; then
+if [[ $check == pending-map || $check == priming-map || $check == pending-offboard-map ||
+      $check == lost-offboard-reply || $check == planner-* ]]; then
     fixture_age=30.0
 fi
 if [[ $check == planner-revalidate || $check == pending-map || $check == priming-map ||
-      $check == pending-offboard-map || $check == live-explore ]]; then
+      $check == pending-offboard-map || $check == lost-offboard-reply || $check == live-explore ]]; then
     revalidate=true
     report_period=0.05
 fi
@@ -49,7 +50,7 @@ if [[ $check == pending-map ]]; then
     clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
     battery_age=$fixture_age
 fi
-if [[ $check == pending-offboard-map ]]; then
+if [[ $check == pending-offboard-map || $check == lost-offboard-reply ]]; then
     command_remap=(-r /fmu/vehicle_command:=/forestpilot/verification/vehicle/command_proxy)
 fi
 if [[ $check == live-* ]]; then

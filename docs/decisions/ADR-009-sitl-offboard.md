@@ -63,6 +63,10 @@ occupancy revision.
   successful reply and matching mode telemetry. Renewing a grant or binding
   a cleared revision requires a later ROS stamp. Repeated samples at the
   same sim time leave the original steady-clock deadline in effect.
+- Halfway through the command window, retry an unanswered Offboard request
+  once if PX4 already reports owned Offboard and the same session still has
+  fresh permission. Accept the paired reply from either request within the
+  original deadline. A lost pair of replies still inhibits setpoints.
 
 ## Consequences
 

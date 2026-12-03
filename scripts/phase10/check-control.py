@@ -723,6 +723,7 @@ class PendingOffboardMapFixture(Fixture):
         super().__init__(node, gcs)
         self.offboard_reply = None
         self.release_reply = Future()
+        self.offboard_attempts = 0
         group = ReentrantCallbackGroup()
         node.create_service(CommandService, BASE + "vehicle/command_proxy", self.forward_command,
                             callback_group=group)
@@ -732,15 +733,19 @@ class PendingOffboardMapFixture(Fixture):
     async def forward_command(self, request, response):
         if not self.px4.service_is_ready():
             return response
-        response = await self.px4.call_async(request)
         command = request.request
+        hold_reply = False
         if command.command == VehicleCommand.VEHICLE_CMD_DO_SET_MODE and command.param2 == 6.0:
+            self.offboard_attempts += 1
+            hold_reply = self.offboard_attempts == 1
+        response = await self.px4.call_async(request)
+        if hold_reply:
             assert response.reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, response.reply
             self.offboard_reply = response
             await self.release_reply
         return response
 
-    def revalidate_before_offboard_ack(self):
+    def revalidate_before_offboard_ack(self, *, require_retry=False):
         def ready_position():
             local = self.data.get("px4_local")
             return (local and local.xy_valid and local.z_valid and local.v_xy_valid and local.v_z_valid
@@ -770,6 +775,11 @@ class PendingOffboardMapFixture(Fixture):
             assert not self.confirm(OFFBOARD, since) and not self.setpoints, "setpoints preceded mode acknowledgement"
             print(f"PENDING_OFFBOARD_MAP: revision={revised.revision} "
                   f"publish_to_binding_ms={(monotonic_ns() - published) / 1e6:.2f}", flush=True)
+            if require_retry:
+                self.wait(lambda: self.offboard_attempts == 2 and self.confirm(OFFBOARD, since) and self.setpoints,
+                          "retry did not confirm Offboard while the first reply was still held", timeout=4)
+                assert any(event["outcome"] == "retried" for event, _ in self.events[since:])
+                print("PASS: one Offboard retry obtained a paired reply while the first reply was held", flush=True)
         finally:
             self.release_reply.set_result(None)
 
@@ -1159,8 +1169,8 @@ def verify(fixture, offboard_pid, check):
             raise
     elif check == "priming-map":
         fixture.revalidate_during_priming()
-    elif check == "pending-offboard-map":
-        fixture.revalidate_before_offboard_ack()
+    elif check in ("pending-offboard-map", "lost-offboard-reply"):
+        fixture.revalidate_before_offboard_ack(require_retry=check == "lost-offboard-reply")
     elif check == "pending-map":
         fixture.interrupt_handoff()
     elif check.startswith("planner-"):
@@ -1181,7 +1191,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
                                           "planner-revalidate", "pending-map", "priming-map", "live-envelope",
-                                          "pending-offboard-map", "live-explore"])
+                                          "pending-offboard-map", "lost-offboard-reply", "live-explore"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -1194,6 +1204,7 @@ def main():
             fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,
+                       "lost-offboard-reply": PendingOffboardMapFixture,
                        "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture}.get(
                 args.check, Fixture,
             )
