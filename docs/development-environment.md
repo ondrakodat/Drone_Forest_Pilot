@@ -639,6 +639,34 @@ change. Withdrawing the replacement stopped setpoints in 2.50 ms with no
 late setpoints observed. PX4 confirmed Hold, landed and disarmed.
 [Repeat the pending successor check](../simulation/README.md#verify-map-revalidation-during-follow)
 
+## Native occupancy decoding
+
+The mapper, planner, explorer, follower, safety supervisor and independent
+clearance service share the existing `OccupancyGrid3D` ROS topic and message
+type. The navigation subscribers receive its serialized bytes. The mapping
+transport uses ROS 2 Jazzy C++ deserialization and builds the sparse index
+directly. The reader still checks the frame, stamp, grid bounds, unique
+indices and observed states. The typed Python reader remains available
+for direct callers and fixtures.
+
+On 2026-12-03, both readers processed the same 25 warehouse snapshots with
+16,232 to 18,269 observed voxels. All revisions, header stamps, voxel values,
+insertion order and sample clearance results matched. The timings cover
+deserialization and construction of the checked snapshot. Each reader
+processed each snapshot five times in the same ROS 2 Jazzy container.
+
+| Reader | Median | 95th percentile |
+| --- | ---: | ---: |
+| Generated Python voxel messages | 60.259 ms | 76.499 ms |
+| Native ROS deserialization and indexing | 3.720 ms | 5.341 ms |
+
+Two separate live warehouse runs also measured the interval from receipt of
+mapper diagnostics to receipt of the matching adapter diagnostic. The
+median was 135.76 ms over 20 accepted renewals with typed decoding and
+24.05 ms over four accepted renewals with native decoding. These samples
+include scheduling, clearance and DDS delivery. Both runs ended before
+arrival, with the original adapter still handling the Offboard transition.
+
 ## Live exploration in PX4 SITL
 
 On 2026-12-03, the warehouse probe used the real camera and LiDAR occupancy

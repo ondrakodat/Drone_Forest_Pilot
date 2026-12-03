@@ -10,7 +10,7 @@ from forestpilot_health.relay import SECOND_NS, run_node, seconds_parameter, sta
 from forestpilot_interfaces.msg import OccupancyGrid3D
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import CollisionResult, swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 from forestpilot_planning.candidate import validate_candidate
 
 RESULT = CheckClearance.Response
@@ -41,7 +41,7 @@ class ClearanceServer(Node):
             post_callback=self.reset_epoch,
         )
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos)
+        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos, raw=True)
         self.create_service(CheckClearance, "safety/check_clearance", self.check)
         self.diagnostics = self.create_publisher(DiagnosticArray, "safety/clearance/diagnostics", 5)
         self.get_logger().info(f"checking {self.frame} with an envelope half-width of {self.padding:.3f} m")
@@ -50,21 +50,22 @@ class ClearanceServer(Node):
         self.snapshot = None
         self.received_at = 0
 
-    def receive_map(self, message):
-        if message.revision <= self.latest_revision:
-            return
+    def receive_map(self, data):
         try:
+            message = occupancy_message(data)
+            if message.revision <= self.latest_revision:
+                return
             snapshot = OccupancySnapshot(message)
             if snapshot.frame != self.frame:
                 raise ValueError(f"expected occupancy frame {self.frame}")
-            if self.snapshot is not None and message.voxels and snapshot.stamp < self.snapshot.stamp:
+            if self.snapshot is not None and snapshot.observed_count and snapshot.stamp < self.snapshot.stamp:
                 raise ValueError("occupancy time regressed within the current clock epoch")
         except ValueError as error:
             self.reset_epoch(None)
             self.get_logger().warning(f"occupancy snapshot rejected: {error}", throttle_duration_sec=5.0)
             return
         self.latest_revision = message.revision
-        self.snapshot = snapshot if message.voxels else None
+        self.snapshot = snapshot if snapshot.observed_count else None
         self.received_at = self.steady.now().nanoseconds
 
     def fresh_map(self, ros_now):

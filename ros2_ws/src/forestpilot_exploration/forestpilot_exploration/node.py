@@ -22,7 +22,7 @@ from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, se
 from forestpilot_interfaces.msg import ExplorationFeedback, ExplorationTarget, InputStatus, OccupancyGrid3D
 from forestpilot_interfaces.msg import MissionStatus as State
 from forestpilot_mapping.clearance import vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 
 TERMINAL = {State.COMPLETED, State.FAILED, State.ABORTED}
 
@@ -80,7 +80,7 @@ class FrontierExplorer(Node):
         self.markers = self.create_publisher(MarkerArray, "exploration/frontiers", qos)
         self.status = self.create_publisher(State, "exploration/status", qos)
         self.summary = self.create_publisher(DiagnosticArray, "exploration/summary", qos)
-        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos)
+        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos, raw=True)
         self.create_subscription(PoseWithCovarianceStamped, "localization/pose", self.receive_pose, qos_profile_sensor_data)
         self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
         self.create_subscription(ExplorationFeedback, "exploration/feedback", self.receive_feedback, 5)
@@ -111,10 +111,11 @@ class FrontierExplorer(Node):
         self.max_observed = 0
         self.clock_reset_pending = True
 
-    def receive_map(self, msg):
-        if msg.revision <= self.last_revision:
-            return
+    def receive_map(self, data):
         try:
+            msg = occupancy_message(data)
+            if msg.revision <= self.last_revision:
+                return
             snapshot = OccupancySnapshot(msg)
             if snapshot.frame != self.frame:
                 raise ValueError(f"expected map frame {self.frame}")

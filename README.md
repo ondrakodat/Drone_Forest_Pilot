@@ -52,9 +52,10 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 71 tests passed. |
+| ROS 2 Jazzy workspace | 12 packages checked and 76 tests passed. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
+| Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
 | Timed trajectory clearance | Median fell from 4.370 to 1.261 ms for a short path with stationary windows. All 600 comparison cases returned identical results and voxel-budget counts. |
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
@@ -67,6 +68,7 @@ and ended with landing and disarm.
 [Live warehouse and forest runs](docs/development-environment.md#panoramic-lidar-coverage-by-direction) ·
 [Planner timing](docs/development-environment.md#planner-dispatch-on-matching-live-inputs) ·
 [Live exploration probe](simulation/README.md#exercise-a-live-exploration-leg) ·
+[Native decoding measurements](docs/development-environment.md#native-occupancy-decoding) ·
 [Repeat the warehouse test](simulation/README.md#compare-forward-and-panoramic-lidar)
 
 ## Quick start

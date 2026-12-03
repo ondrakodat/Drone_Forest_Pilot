@@ -16,7 +16,7 @@ from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, O
 from forestpilot_interfaces.msg import SafeResponseRequest, SafetyStatus, TrajectoryCandidate, VehicleState
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 from forestpilot_planning.candidate import validate_candidate
 from forestpilot_planning.local_motion import MotionLimits, brake, rotate, unit, validate_motion
 from forestpilot_safety.machine import SafetyMachine
@@ -135,7 +135,7 @@ class NavigationGuard:
         self.responses = node.create_publisher(SafeResponseRequest, "safety/safe_response", 5)
         self.clearance = node.create_client(CheckClearance, "safety/check_clearance")
         retained = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        node.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained)
+        node.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained, raw=True)
         node.create_subscription(TrajectoryCandidate, "planning/candidate", self.receive_candidate, retained)
         if self.allow_handoff:
             node.create_subscription(TrajectoryCandidate, "planning/successor", self.receive_successor, 1)
@@ -168,11 +168,12 @@ class NavigationGuard:
             self.battery_seen = True
         self.samples["battery"] = self.received(message)
 
-    def receive_map(self, msg):
-        if msg.revision <= self.latest_revision:
-            return
-        self.latest_revision = msg.revision
+    def receive_map(self, data):
         try:
+            msg = occupancy_message(data)
+            if msg.revision <= self.latest_revision:
+                return
+            self.latest_revision = msg.revision
             snapshot = OccupancySnapshot(msg)
             if snapshot.frame != self.frame or not snapshot.observed_count:
                 raise ValueError("map is empty or in the wrong frame")

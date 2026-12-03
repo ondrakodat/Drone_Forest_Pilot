@@ -19,7 +19,7 @@ from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, Navigatio
 from forestpilot_interfaces.msg import OccupancyGrid3D, TrajectoryCandidate, TrajectoryPoint, VehicleState
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 from forestpilot_planning.candidate import validate_candidate
 from forestpilot_planning.global_path import plan_route
 from forestpilot_planning.local_motion import MotionLimits, brake, local_trajectory, rotate, unit, validate_motion
@@ -119,7 +119,7 @@ class PathPlanner(Node):
         self.candidates = self.create_publisher(TrajectoryCandidate, "planning/candidate", qos)
         self.status = self.create_publisher(NavigationStatus, "planning/status", qos)
         self.diagnostics = self.create_publisher(DiagnosticArray, "planning/diagnostics", 5)
-        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos)
+        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, qos, raw=True)
         self.create_subscription(ExplorationTarget, "exploration/target", self.receive_goal, qos)
         self.create_subscription(Odometry, "localization/odometry", self.receive_odometry, qos_profile_sensor_data)
         self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
@@ -137,10 +137,13 @@ class PathPlanner(Node):
         self.last_dispatch = None
         self.clear(NavigationStatus.INACTIVE, "ROS clock reset")
 
-    def receive_map(self, msg):
-        if msg.revision <= self.last_revision:
-            return
+    def receive_map(self, data):
+        revision = self.last_revision
         try:
+            msg = occupancy_message(data)
+            revision = msg.revision
+            if revision <= self.last_revision:
+                return
             snapshot = OccupancySnapshot(msg)
             if snapshot.frame != self.frame or (
                 self.map is not None and snapshot.observed_count and snapshot.stamp < self.map[0].stamp
@@ -148,7 +151,7 @@ class PathPlanner(Node):
                 raise ValueError("occupancy frame or acquisition stamp does not match the current map")
         except ValueError as error:
             self.map = None
-            self.clear(NavigationStatus.REJECTED, str(error), msg.revision)
+            self.clear(NavigationStatus.REJECTED, str(error), revision)
             return
         self.last_revision = msg.revision
         self.map = (snapshot, self.steady.now().nanoseconds) if snapshot.observed_count else None

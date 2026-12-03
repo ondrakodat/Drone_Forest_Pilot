@@ -15,7 +15,7 @@ from forestpilot_health.relay import SECOND_NS, run_node, seconds_parameter, sta
 from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, OccupancyGrid3D, TrackedTarget
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
-from forestpilot_mapping.snapshot import OccupancySnapshot
+from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 
 
 def xyz(point):
@@ -65,7 +65,7 @@ class TargetFollower(Node):
         retained = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.goals = self.create_publisher(ExplorationTarget, "follow/target", retained)
         self.diagnostics = self.create_publisher(DiagnosticArray, "follow/diagnostics", retained)
-        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained)
+        self.create_subscription(OccupancyGrid3D, "mapping/occupancy", self.receive_map, retained, raw=True)
         self.create_subscription(Odometry, "localization/odometry", self.receive_odometry, qos_profile_sensor_data)
         self.create_subscription(InputStatus, "health/localization", self.receive_health, 5)
         self.create_subscription(TrackedTarget, "follow/track", self.receive_track,
@@ -81,11 +81,12 @@ class TargetFollower(Node):
         self.last_track_stamp = 0
         self.withdraw("clock reset cleared follow inputs")
 
-    def receive_map(self, msg):
-        if msg.revision <= self.last_revision:
-            return
-        self.last_revision = msg.revision
+    def receive_map(self, data):
         try:
+            msg = occupancy_message(data)
+            if msg.revision <= self.last_revision:
+                return
+            self.last_revision = msg.revision
             snapshot = OccupancySnapshot(msg)
         except ValueError:
             self.map = None

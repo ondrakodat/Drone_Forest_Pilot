@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -24,7 +25,52 @@ using Index = std::array<std::uint32_t, 3>;
 using Coordinates = std::array<double, 3>;
 using Point = geometry_msgs::msg::Point;
 using Marker = visualization_msgs::msg::Marker;
+using Occupancy = forestpilot_interfaces::msg::OccupancyGrid3D;
 using Voxel = forestpilot_interfaces::msg::OccupancyVoxel;
+
+Occupancy decode_occupancy(const py::bytes & data)
+{
+  char * input;
+  Py_ssize_t length;
+  if (PyBytes_AsStringAndSize(data.ptr(), &input, &length) != 0) {
+    throw py::error_already_set();
+  }
+  if (length == 0) {
+    throw std::invalid_argument("empty serialized occupancy");
+  }
+  rclcpp::SerializedMessage serialized(static_cast<std::size_t>(length));
+  auto & buffer = serialized.get_rcl_serialized_message();
+  std::memcpy(buffer.buffer, input, static_cast<std::size_t>(length));
+  buffer.buffer_length = static_cast<std::size_t>(length);
+  Occupancy message;
+  try {
+    rclcpp::Serialization<Occupancy>().deserialize_message(&serialized, &message);
+  } catch (const std::runtime_error & error) {
+    throw std::invalid_argument(std::string("invalid serialized occupancy: ") + error.what());
+  }
+  return message;
+}
+
+py::dict observed_cells(const Occupancy & message, const py::object & free, const py::object & occupied)
+{
+  py::dict cells;
+  const auto & size = message.size;
+  for (const auto & voxel : message.voxels) {
+    const auto & [x, y, z] = voxel.index;
+    if (x >= size[0] || y >= size[1] || z >= size[2]) {
+      throw std::invalid_argument("out-of-bounds voxel");
+    }
+    const auto key = py::make_tuple(x, y, z);
+    if (cells.contains(key)) {
+      throw std::invalid_argument("duplicate voxel");
+    }
+    if (voxel.state != Voxel::FREE && voxel.state != Voxel::OCCUPIED) {
+      throw std::invalid_argument("invalid state for voxel");
+    }
+    cells[key] = voxel.state == Voxel::FREE ? free : occupied;
+  }
+  return cells;
+}
 
 Point point_from(const Coordinates & xyz)
 {
@@ -170,7 +216,7 @@ private:
   std::uint32_t level_;
   bool ready_ = false;
   py::dict states_;
-  forestpilot_interfaces::msg::OccupancyGrid3D occupancy_;
+  Occupancy occupancy_;
   visualization_msgs::msg::MarkerArray markers_;
   nav_msgs::msg::OccupancyGrid slice_;
   rclcpp::SerializedMessage buffer_;
@@ -180,6 +226,21 @@ private:
 
 PYBIND11_MODULE(forestpilot_mapping_transport, module)
 {
+  py::class_<Occupancy>(module, "SerializedOccupancy")
+  .def_readonly("revision", &Occupancy::revision)
+  .def_readonly("resolution", &Occupancy::resolution)
+  .def_readonly("size", &Occupancy::size)
+  .def_property_readonly("frame", [](const Occupancy & message) {return message.header.frame_id;})
+  .def_property_readonly("stamp", [](const Occupancy & message) {
+      return py::make_tuple(message.header.stamp.sec, message.header.stamp.nanosec);
+    })
+  .def_property_readonly("origin", [](const Occupancy & message) {
+      return py::make_tuple(message.origin.x, message.origin.y, message.origin.z);
+    })
+  .def_property_readonly("voxel_count", [](const Occupancy & message) {return message.voxels.size();})
+  .def("observed_cells", &observed_cells);
+  module.def("decode_occupancy", &decode_occupancy);
+
   py::class_<MapProducts>(module, "MapProducts")
   .def(py::init<const Coordinates &, const Index &, double, std::uint32_t>())
   .def("prepare", &MapProducts::prepare)

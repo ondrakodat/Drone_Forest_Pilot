@@ -5,9 +5,11 @@ from math import isfinite
 from numbers import Integral
 
 import numpy as np
+from builtin_interfaces.msg import Time
 
 from forestpilot_health.relay import stamp_ns
 from forestpilot_interfaces.msg import OccupancyVoxel
+from forestpilot_mapping_transport import SerializedOccupancy, decode_occupancy
 
 
 class CellState(IntEnum):
@@ -15,6 +17,10 @@ class CellState(IntEnum):
     FREE = OccupancyVoxel.FREE
     OCCUPIED = OccupancyVoxel.OCCUPIED
     OUT_OF_BOUNDS = 3
+
+
+def occupancy_message(data):
+    return decode_occupancy(data) if isinstance(data, bytes) else data
 
 
 def face_neighbors(cell):
@@ -64,13 +70,27 @@ class GridGeometry:
 
 class OccupancySnapshot(GridGeometry):
     def __init__(self, msg):
-        super().__init__((msg.origin.x, msg.origin.y, msg.origin.z), msg.size, msg.resolution)
-        self.stamp = stamp_ns(msg.header.stamp)
-        self.frame = msg.header.frame_id
+        native = isinstance(msg, SerializedOccupancy)
+        if native:
+            origin = msg.origin
+            sec, nanosec = msg.stamp
+            stamp = Time(sec=sec, nanosec=nanosec)
+            self.frame = msg.frame
+            count = msg.voxel_count
+        else:
+            origin = (msg.origin.x, msg.origin.y, msg.origin.z)
+            stamp = msg.header.stamp
+            self.frame = msg.header.frame_id
+            count = len(msg.voxels)
+        super().__init__(origin, msg.size, msg.resolution)
+        self.stamp = stamp_ns(stamp)
         self.revision = msg.revision
-        zero_stamp_reset = msg.header.stamp.sec == 0 and msg.header.stamp.nanosec == 0 and not msg.voxels
+        zero_stamp_reset = stamp.sec == 0 and stamp.nanosec == 0 and count == 0
         if not self.frame or (self.stamp <= 0 and not zero_stamp_reset) or self.revision == 0:
             raise ValueError("occupancy snapshot requires a frame, valid stamp and nonzero revision")
+        if native:
+            self._cells = msg.observed_cells(CellState.FREE, CellState.OCCUPIED)
+            return
         self._cells = {}
         for voxel in msg.voxels:
             raw_index = voxel.index

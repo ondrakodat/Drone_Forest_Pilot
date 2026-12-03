@@ -7,6 +7,7 @@
   <license>MIT</license>
   <buildtool_depend>python3-setuptools</buildtool_depend>
   <build_depend>python3-dev</build_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>forestpilot_health</exec_depend>
   <exec_depend>forestpilot_interfaces</exec_depend>
   <exec_depend>forestpilot_mapping_transport</exec_depend>
