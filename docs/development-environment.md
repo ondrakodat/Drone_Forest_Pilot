@@ -768,6 +768,46 @@ disarmed. Arrival succeeded in two of the three runs with the low-load
 camera and simulation settings.
 [Repeat the warehouse exploration probe](../simulation/README.md#exercise-a-live-exploration-leg)
 
+### Repeated warehouse flights
+
+The comparison started a fresh PX4 and Gazebo instance for each run. Each
+series used the low-load camera profile, 0.63 s map publication period
+and upper panoramic LiDAR. When the planner had a matching live lease,
+the flight check required 60% of the planned displacement, position
+error at most 0.10 m, and heading error at most 0.20 rad. It also checked
+PX4 Hold, landing and disarm. The planned duration includes stationary
+time for Offboard entry and final settling.
+
+| Explorer version | Probe passes | Median planned duration | Median map-to-goal delay |
+| --- | ---: | ---: | ---: |
+| Before heading costs | 4 / 4 | 11.81 s | 246.24 ms on 106 revisions |
+| Heading costs | 3 / 4 | 10.48 s | 260.92 ms on 90 revisions |
+| Heading costs, cached frontiers and map-triggered checks | 4 / 4 | 8.99 s | 76.75 ms on 76 revisions |
+
+The map-to-goal delay uses a single recorder's receipt timestamps for
+the mapper diagnostic and the first goal on the matching revision
+during active navigation. These are short, simulated warehouse legs.
+
+The heading-aware explorer prefers cheaper turns when visibility and
+clearance allow a choice. On one heading-aware run, the separate ROS
+recorder saw the explorer acknowledge arrival 0.7 ms before the adapter
+reported inhibition. The probe received the two reports in the opposite
+order. The probe now waits for the mission acknowledgment if it has
+already sent measured arrival. Its pass criteria still require that
+acknowledgment, PX4 Hold, landing and disarm. With this fix the repeat
+runner passed two more independent warehouse flights. Their measured
+position errors were 0.098 and 0.095 m, with heading errors of 0.073 and
+0.194 rad.
+
+The explorer also caches frontier groups for a single occupancy snapshot.
+On 30 recorded warehouse maps, the median first search fell from 64.381
+to 41.398 ms. A second search on the same snapshot fell from 63.859 to
+3.424 ms. Every replayed search produced the same frontier groups,
+observation pose and geometric preview. The active bounded-leg check
+now also runs when a fresh map arrives, so it can publish the selected
+pose for the new revision while the next periodic tick is pending.
+[Repeat the warehouse series](../simulation/README.md#repeat-warehouse-checks)
+
 ### Sensor-detected obstacle in PX4 SITL
 
 The `live-obstacle` probe started an explorer-selected leg on a live
@@ -777,7 +817,15 @@ planned endpoint. The box sat beside the centerline and inside the padded
 swept envelope. Gazebo generated the sensor returns and the ordinary ROS
 mapper detected the change. [Gazebo entity creation](https://gazebosim.org/api/sim/8/entity_creation.html)
 
-In the recorded run, voxels `(43, 44, 11)` and `(43, 44, 12)` changed
+With the updated explorer, two fresh compact-RGB runs both rejected the
+occupied sweep and confirmed PX4 Hold, landing and disarm. The intervals
+from the spawn request to inhibition were 371.61 and 1,901.73 ms. These
+intervals include Gazebo, sensor and map propagation. The map revision
+timestamps show that the occupied maps were published 0.64 and 1.95 s
+after their respective reference maps.
+[Repeat the obstacle check](../simulation/README.md#repeat-warehouse-checks)
+
+In the earlier recorded run, voxels `(43, 44, 11)` and `(43, 44, 12)` changed
 from free to occupied. The supervisor rejected the stopping envelope at
 voxel `(43, 44, 11)`. The adapter emitted six setpoints after the spawn
 request while the scene change propagated. The observed interval from

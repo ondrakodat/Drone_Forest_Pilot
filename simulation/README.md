@@ -518,6 +518,22 @@ slower headless simulation. The candidate's own execution window still
 bounds its permission.
 [Recorded behavior](../docs/development-environment.md#live-exploration-in-px4-sitl)
 
+### Repeat warehouse checks
+
+After building the ROS image and pulling the SITL image as described above,
+run the same warehouse check several times from the repository root.
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/warehouse-arrivals --runs 4
+python scripts/phase10/repeat-warehouse.py logs/warehouse-obstacles --runs 2 --check live-obstacle
+```
+
+Each flight starts with a fresh PX4 and Gazebo instance. The runner saves
+the probe and service logs in separate run directories and records their
+outcomes in `summary.jsonl`. A failed run contributes to the final count and
+the command exits nonzero if any run failed. Use `--image` to select an already
+built ROS image and choose a new output directory for each series.
+
 ## Verify Hold after a sensor-detected obstacle
 
 Start a fresh warehouse instance with the same map and graph options

@@ -912,6 +912,10 @@ class LiveExplorationFixture(Fixture):
                 return mission.target_id == goal.target_id
             if mission and state == ExplorationFeedback.REACHED and mission.detail == "observation pose reached":
                 return True
+            reached_sent = last_feedback is not None and last_feedback[0][1] == ExplorationFeedback.REACHED
+            if self.inhibited_at is not None and state == ExplorationFeedback.REACHED and reached_sent:
+                # Goal withdrawal can reach the adapter before this subscriber sees the mission status.
+                return False
             verify_motion_allowed()
             in_navigation_mode = self.mode(OFFBOARD) or (state == ExplorationFeedback.STARTED and self.mode(HOLD))
             if current and current.target_id == goal.target_id and in_navigation_mode:
@@ -956,7 +960,11 @@ class LiveExplorationFixture(Fixture):
             raise
         moved, final_error, heading_error = pose_errors()
         since_event, since_ack = len(self.events), len(self.acknowledgements)
-        self.wait(lambda: acknowledge(ExplorationFeedback.REACHED), "explorer did not acknowledge measured arrival")
+        try:
+            self.wait(lambda: acknowledge(ExplorationFeedback.REACHED), "explorer did not acknowledge measured arrival")
+        except RuntimeError:
+            verify_motion_allowed()
+            raise
         print(f"PASS: live map selected a frontier, PX4 moved {moved:.3f} m and the explorer recorded arrival "
               f"(position error={final_error:.3f} m, heading error={heading_error:.3f} rad)", flush=True)
         paused = self.call(self.pause_exploration, Trigger.Request())

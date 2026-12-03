@@ -68,8 +68,8 @@ and ended with landing and disarm.
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Frontier search on recorded warehouse maps | Median search time fell from 64.381 to 41.398 ms on the first search of a snapshot and from 63.859 to 3.424 ms when searching it again. All 30 maps produced identical results in the replay. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
-| Live warehouse exploration probe | Two of three low-load runs confirmed arrival at an observation pose selected from the live map. The latest moved 0.232 m, accepted 20 renewals in Offboard and reached 0.064 m position error and 0.199 rad heading error. All three returned to Hold, landed and disarmed. |
-| Obstacle detected by live warehouse sensors | After PX4 confirmed Offboard, a box spawned in Gazebo turned two free voxels in the flight envelope into occupied voxels. The supervisor rejected the occupied stopping envelope. The adapter stopped 348.88 ms after the spawn request and PX4 confirmed Hold, landed and disarmed. |
+| Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The updated explorer passed two further runs using the repeat runner. Each pass required measured arrival, confirmed Hold, landing and disarm. |
+| Obstacle detected by live warehouse sensors | Both repeated runs mapped the Gazebo box in the flight envelope, rejected that occupied envelope and confirmed PX4 Hold, landing and disarm. The interval from the spawn request to inhibition was 371.61 to 1,901.73 ms. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |
 | Map update with the Offboard reply delayed | In PX4 SITL, the adapter accepted a renewed revision in 17.97 ms while PX4 reported Offboard and the command reply was held. Setpoints and movement followed release of the reply. |
@@ -82,7 +82,7 @@ and ended with landing and disarm.
 [Live exploration probe](simulation/README.md#exercise-a-live-exploration-leg) ·
 [Sensor-detected obstacle check](simulation/README.md#verify-hold-after-a-sensor-detected-obstacle) ·
 [Native decoding measurements](docs/development-environment.md#native-occupancy-decoding) ·
-[Repeat the warehouse test](simulation/README.md#compare-forward-and-panoramic-lidar)
+[Repeat the warehouse tests](simulation/README.md#repeat-warehouse-checks)
 
 ## Quick start
 
