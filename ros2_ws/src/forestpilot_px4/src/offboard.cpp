@@ -289,6 +289,14 @@ private:
         (!map_permission_.message || stamp > map_permission_.stamp))
       {
         map_permission_.store(std::move(message), stamp);
+        const auto tick = now().nanoseconds();
+        const auto steady = clock_ns<std::chrono::steady_clock>();
+        const auto * status = flight_status(tick, steady);
+        if (!epoch_changed_.load() && tick >= last_ros_ && steady - clock_advanced_ < clock_age_ &&
+          armed(status) && !status->failsafe && map_binding_mode(*status))
+        {
+          try_map_rebind(tick, steady);
+        }
       }
       return;
     }
@@ -324,6 +332,11 @@ private:
     successor_.reset();
     successor_trajectory_.count = 0;
     successor_permission_ = {};
+  }
+
+  bool map_binding_mode(const Status & status) const
+  {
+    return status.nav_state == kHold || (owns_mode_ && status.nav_state == kOffboard && !pending_);
   }
 
   void try_map_rebind(int64_t tick, int64_t steady)
@@ -615,9 +628,7 @@ private:
     {
       return "operator or PX4 selected a different flight mode";
     }
-    if (allow_map_revalidation_ &&
-      (status.nav_state == kHold || (owns_mode_ && status.nav_state == kOffboard && !pending_)))
-    {
+    if (allow_map_revalidation_ && map_binding_mode(status)) {
       try_map_rebind(tick, steady);
     }
     const bool allowed = authorized(tick, steady);
