@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from heapq import nsmallest
 from itertools import product
-from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, sin
+from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, remainder, sin, tau
 
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance
@@ -51,6 +51,7 @@ class SearchSettings:
     vertical_fov_rad: float = 1.013
     sensor_offset_m: tuple = (0.13233, 0.0, 0.26078)
     max_voxel_checks: int = 200_000
+    heading_cost_m_per_rad: float = 1.0
 
     def __post_init__(self):
         if min(self.min_cluster_cells, self.max_search_cells, self.max_groups, self.max_viewpoints,
@@ -58,6 +59,8 @@ class SearchSettings:
             raise ValueError("frontier search limits must be positive")
         if not isfinite(self.max_observation_distance_m) or self.max_observation_distance_m < 0:
             raise ValueError("maximum observation distance must be finite and nonnegative")
+        if not isfinite(self.heading_cost_m_per_rad) or self.heading_cost_m_per_rad < 0:
+            raise ValueError("heading cost must be finite and nonnegative")
         if not (isfinite(self.sensor_range_m) and self.sensor_range_m > 0
                 and 0 < self.horizontal_fov_rad < pi and 0 < self.vertical_fov_rad < pi):
             raise ValueError("expected a finite positive visibility range and field of view below pi")
@@ -166,7 +169,8 @@ def recover_path(snapshot, parents, start, goal):
     return route if route[0] == start else (start,) + route
 
 
-def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *, navigating=False):
+def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *,
+                       navigating=False, heading=None):
     free = set(snapshot.indices(CellState.FREE))
     groups, faces = frontier_groups(snapshot, free)
     if not groups and snapshot.observed_count == prod(snapshot.size):
@@ -195,6 +199,13 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded
                and (distance_limit == 0.0 or distances[cell] <= distance_limit)}
     retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
+
+    def view_cost(cell, yaw):
+        travel = distances[cell]
+        if heading is None or settings.heading_cost_m_per_rad == 0:
+            return travel
+        return travel + settings.heading_cost_m_per_rad * abs(remainder(yaw - heading, tau))
+
     ranked = []
     viable_groups = set()
     for group_index, group in enumerate(candidates):
@@ -202,17 +213,18 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
             for cell, station in allowed.items():
                 yaw, sensor = viewing_pose(station, group.center, settings)
                 if in_view(sensor, yaw, group.center, settings):
-                    yield distances[cell] + 0.25 * dist(sensor, group.center), cell, yaw, sensor
+                    cost = view_cost(cell, yaw)
+                    yield cost + 0.25 * dist(sensor, group.center), cell, yaw, sensor, cost
 
-        views = [(1, cell, yaw, sensor) for _, cell, yaw, sensor in nsmallest(settings.max_viewpoints, nearby())]
+        views = [(1, cell, yaw, sensor, cost)
+                 for _, cell, yaw, sensor, cost in nsmallest(settings.max_viewpoints, nearby())]
         if retain:
             yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
-            views.append((0, preferred.cell, yaw, sensor))
-        for priority, cell, yaw, sensor in views:
+            views.append((0, preferred.cell, yaw, sensor, view_cost(preferred.cell, yaw)))
+        for priority, cell, yaw, sensor, cost in views:
             gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
             if gain:
-                travel = distances[cell]
-                ranked.append((priority, -gain / (1 + travel), travel, cell, group_index, yaw, gain))
+                ranked.append((priority, -gain / (1 + cost), distances[cell], cell, group_index, yaw, gain))
 
     best = None
     for priority, _, travel, cell, index, yaw, gain in sorted(ranked):

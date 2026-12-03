@@ -36,6 +36,11 @@ def position_of(message):
     return location.x, location.y, location.z
 
 
+def heading_of(message):
+    q = message.pose.pose.orientation
+    return atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
 class FrontierExplorer(Node):
     def __init__(self):
         super().__init__("frontier_explorer")
@@ -255,9 +260,7 @@ class FrontierExplorer(Node):
             self.replan()
             self.publish_status("navigation reported a blocked target")
         elif msg.state == ExplorationFeedback.REACHED and state == State.NAVIGATING and distance <= self.goal_tolerance:
-            q = pose.pose.pose.orientation
-            yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-            error = yaw - self.selection.yaw
+            error = heading_of(pose) - self.selection.yaw
             if abs(atan2(sin(error), cos(error))) <= self.heading_tolerance:
                 self.reached += 1
                 self.last_progress = steady_now
@@ -326,7 +329,7 @@ class FrontierExplorer(Node):
 
         preferred = self.selection if self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING) else None
         result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred,
-                                    navigating=navigating)
+                                    navigating=navigating, heading=heading_of(pose))
         steady_now = self.steady.now().nanoseconds
         if self.inputs(self.get_clock().now().nanoseconds, steady_now) is None:
             self.pause("map or localization expired during frontier search", True)

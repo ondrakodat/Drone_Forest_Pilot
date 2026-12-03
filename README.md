@@ -116,7 +116,7 @@ suite. [Development environment](docs/development-environment.md)
 | Gazebo Harmonic | Seven forest layouts and an indoor warehouse run the X500 with live RGB, depth, LiDAR, IMU and ground-truth odometry. |
 | 3D mapping | Fuses depth and optional LiDAR into a sparse occupancy map. C++ integrates hits and free-space rays and builds map products for ROS and RViz. |
 | Static collision checks | Evaluates the entire padded vehicle sweep against the latest fresh occupancy revision and rejects occupied, unknown or exterior space. |
-| Frontier exploration | Groups boundaries with unknown space and selects a reachable observation pose with a known-free geometric preview. Reports mission state and progress. |
+| Frontier exploration | Groups boundaries with unknown space and ranks reachable observation poses by expected visibility, travel distance and turn angle. Checks the preview against known free space and reports mission progress. |
 | Selected-target follow | Uses an external position track to propose bounded, direct approach goals at the current altitude. Withdraws the goal when the track expires, the approach is blocked, or the target reaches the stand-off distance. |
 | Path planning | Searches known free space in 3D and publishes bounded timed candidates using measured velocity, motion limits and static clearance. |
 | Navigation safety | Validates motion candidates independently, issues short-lived permission, revokes it on faults and publishes semantic Hold or Land requests when applicable. |

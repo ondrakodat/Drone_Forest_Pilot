@@ -1,4 +1,5 @@
 from itertools import product
+from math import pi
 
 import pytest
 from forestpilot_interfaces.msg import OccupancyGrid3D, OccupancyVoxel
@@ -9,13 +10,13 @@ from forestpilot_safety.collision import swept_clearance
 from forestpilot_exploration.frontiers import Observation, SearchSettings, choose_observation, frontier_groups, gain_from
 
 
-def corridor(*, observed=False, wall=False):
+def corridor(*, observed=False, wall=False, both_ends=False):
     msg = OccupancyGrid3D(resolution=1.0, size=(13, 13, 7), revision=7)
     msg.header.frame_id = "odom"
     msg.header.stamp.sec = 1
     for x, y, z in product(range(13), range(13), range(7)):
         inside = (1 <= y <= 5 or 7 <= y <= 11) and 1 <= z <= 5
-        if inside and x >= 8 and not observed:
+        if inside and (x >= 8 or both_ends and x == 0) and not observed:
             continue
         free = inside and 1 <= x <= 7 and (not wall or x != 5)
         msg.voxels.append(OccupancyVoxel(
@@ -60,6 +61,22 @@ def test_occlusion_and_sensor_range_can_make_frontiers_unavailable():
     assert choose_observation(snapshot, start, 0.74, settings).observation is None
     short_range = SearchSettings(sensor_range_m=0.1, sensor_offset_m=(0., 0., 0.))
     assert choose_observation(corridor(), start, 0.74, short_range).observation is None
+
+
+def test_heading_favors_the_frontier_requiring_less_rotation():
+    snapshot = corridor(both_ends=True)
+    start = (4.5, 3.5, 3.5)
+    settings = SearchSettings(sensor_offset_m=(0., 0., 0.))
+    right = choose_observation(snapshot, start, 0.74, settings, heading=0.0).observation
+    left = choose_observation(snapshot, start, 0.74, settings, heading=-pi).observation
+    assert right is not None and right.yaw == pytest.approx(0.0)
+    assert left is not None and left.yaw == pytest.approx(pi)
+    assert right.gain == left.gain and right.distance_m == left.distance_m
+
+    distance_only = SearchSettings(sensor_offset_m=settings.sensor_offset_m, heading_cost_m_per_rad=0.0)
+    assert choose_observation(snapshot, start, 0.74, distance_only, heading=0.0) == choose_observation(
+        snapshot, start, 0.74, distance_only, heading=-pi,
+    )
 
 
 def test_observation_distance_limit_covers_the_path_from_the_current_pose():

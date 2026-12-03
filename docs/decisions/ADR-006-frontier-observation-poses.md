@@ -19,8 +19,11 @@ observed free space. [Swept-volume rules](ADR-005-swept-voxel-clearance.md)
 
 Aim the simulated camera at a frontier centroid. The viewpoint score uses
 the distinct unknown face neighbours of visible frontier samples divided by
-`1 + travel_distance_m`. The viewing model uses the configured X500 camera
-offset, yaw, horizontal and vertical field of view, and 8 m default range.
+`1 + travel_distance_m + heading_cost_m_per_rad × turn_angle_rad`.
+The turn angle is the shortest rotation from the measured heading. The cost
+defaults to 1 m per radian. Use zero to rank by visibility and travel alone.
+The viewing model uses the configured X500 camera offset, yaw, horizontal
+and vertical field of view, and 8 m default range.
 A voxel traversal checks the sightline to each sampled frontier cell through
 known free space. This score estimates how much the next view could reveal.
 
