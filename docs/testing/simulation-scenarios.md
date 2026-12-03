@@ -32,12 +32,13 @@ products and independent rejection of a path through occupied geometry.
 
 ## Prepared flight course
 
-Select `flight_course` for an 8 × 6 m indoor layout with fixed checkpoints
-and a barrier on the north approach. The test fixture converts the same
-axis-aligned boxes that Gazebo renders and collides with into an occupancy
-grid at 0.20 m resolution. Gazebo odometry supplies the measured
-start and finish. The runner can exercise the course without starting
-the live mapper.
+Select `flight_course` for an 8 × 6 × 5 m indoor layout with climbing and
+descending paths and a beam suspended above the north approach. The test
+fixture converts the same collision boxes that Gazebo uses into a 0.20 m
+occupancy grid. The beam occupies the band from Z = 3.80 m to Z = 4.20 m.
+The low and high north paths share their XY endpoint and test clearance
+at different elevations. Gazebo odometry supplies the measured XYZ
+positions. The runner exercises the course from its prepared map.
 [Course coordinates and checkpoints](../../simulation/scenarios/flight_course.json) ·
 [Run the course](../../simulation/README.md#fly-the-prepared-test-course)
 

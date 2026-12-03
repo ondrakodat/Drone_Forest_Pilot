@@ -5,7 +5,8 @@ from itertools import product
 from math import ceil, floor
 from pathlib import Path
 
-COURSE_CHECKS = ("course-east", "course-west", "course-blocked")
+SPATIAL_CHECKS = ("course-climb", "course-descend", "course-under", "course-blocked")
+COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west")
 
 
 def load_course(path=Path("/flight-course.json")):
@@ -17,20 +18,28 @@ def occupied_cells(layout):
     origin, size, resolution = grid["origin"], grid["size"], grid["resolution"]
     if layout["trees"]:
         raise ValueError("the prepared course only supports axis-aligned boxes")
-    occupied = set()
+    boxes = list(layout.get("elevated_boxes", ()))
     for x, y, length, width, height, yaw in layout["obstacles"]:
         if yaw != 0:
             raise ValueError("the prepared course only supports axis-aligned boxes")
-        lower = x - length / 2, y - width / 2, 0
-        upper = x + length / 2, y + width / 2, height
+        boxes.append({"center": (x, y, height / 2), "size": (length, width, height)})
+    occupied = set()
+    for box in boxes:
         # Include every voxel with positive-volume overlap, ignoring numerical noise on faces.
         spans = [
-            range(max(0, floor((lo - offset) / resolution + 1e-9)),
-                  min(count, ceil((hi - offset) / resolution - 1e-9)))
-            for lo, hi, offset, count in zip(lower, upper, origin, size)
+            range(max(0, floor((center - width / 2 - offset) / resolution + 1e-9)),
+                  min(count, ceil((center + width / 2 - offset) / resolution - 1e-9)))
+            for center, width, offset, count in zip(box["center"], box["size"], origin, size)
         ]
         occupied.update(product(*spans))
     return occupied
+
+
+def endpoint(route, start):
+    if "offset_xyz" in route:
+        return tuple(position + delta for position, delta in zip(start, route["offset_xyz"]))
+    x, y = route["end_xy"]
+    return float(x), float(y), route.get("end_z", start[2] + route.get("delta_z", 0.0))
 
 
 def occupancy_message(layout, revision):

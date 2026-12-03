@@ -45,13 +45,14 @@ confirmed Hold. [Test and timing details](docs/development-environment.md#sensor
 
 ## Prepared flight course
 
-![Plan view of the prepared test hall with a start pad, fixed east and west checkpoints and a blocked north approach.](docs/media/prepared-flight-course.png)
+![3D drawing of the test hall with a suspended beam, diagonal climb and descent, and a vertical cross-section of the routes under the beam.](docs/media/prepared-flight-course.png)
 
-The 8 × 6 m test hall uses one layout for Gazebo's collision geometry and
-the prepared occupancy map. The east and west cases fly to fixed checkpoints.
-The north case exercises clearance and must stay in Hold at the start pad.
-The course runs without live mapping and uses Gazebo odometry and PX4 mode
-telemetry to verify the outcome. [Run all three cases](simulation/README.md#fly-the-prepared-test-course)
+The 8 × 6 × 5 m test hall uses one model for Gazebo's collision geometry
+and the prepared voxel map. The default suite flies a diagonal climb,
+a diagonal descent and a decreasing-altitude route under a suspended beam.
+A higher path has the same horizontal endpoint and must be rejected when
+its padded envelope touches the beam. Gazebo odometry verifies measured
+motion on all relevant axes. [Run the 3D course](simulation/README.md#fly-the-prepared-test-course)
 
 ## Onboard camera replay
 
@@ -80,7 +81,7 @@ and ended with landing and disarm.
 | Frontier search on recorded warehouse maps | Median search time fell from 64.381 to 41.398 ms on the first search of a snapshot and from 63.859 to 3.424 ms when searching it again. All 30 maps produced identical results in the replay. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The repeat runner confirmed three more arrivals, including one after the selected-goal refresh update. Each pass required measured arrival, confirmed Hold, landing and disarm. |
-| Prepared flight course | Two repetitions of all three cases passed. All four clear flights reached their checkpoints within 0.08 m. Both north approaches were rejected with zero Offboard setpoints. Each case took 29–35 s including simulator startup, landing and teardown. |
+| Prepared 3D flight course | The repeat series passed all 8 cases. Six flights exercised altitude changes and reached their checkpoints within 0.08 m. Both higher north paths were rejected with zero Offboard setpoints while independent clearance approved the lower paths at the same XY. |
 | Obstacle detected by live warehouse sensors | With a 0.63 s map period, three of four recent tests passed. On passes, inhibition followed receipt of the occupied map by 16.86–20.07 ms. The full interval from the spawn request was 391.24–808.87 ms. At 0.30 s, all six attempts withheld Offboard during authorization. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |

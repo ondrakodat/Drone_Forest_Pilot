@@ -61,6 +61,9 @@ if [[ $check == planner-revalidate || $check == pending-map || $check == priming
     revalidate=true
     report_period=0.05
 fi
+if [[ $check == course-* ]]; then
+    report_period=0.05
+fi
 if [[ $check == pending-map ]]; then
     clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
     battery_age=$fixture_age

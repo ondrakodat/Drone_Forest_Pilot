@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from time import monotonic
 
-from prepared_course import COURSE_CHECKS
+from prepared_course import COURSE_CHECKS, SPATIAL_CHECKS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -78,7 +78,7 @@ def main():
     override.write_text(json.dumps({"services": {"ros": {"image": args.image}}}), encoding="utf-8")
     compose = ["docker", "compose", "-f", str(ROOT / "simulation/compose.yaml"), "-f", str(override),
                "-p", f"forestpilot-warehouse-{os.getpid()}"]
-    checks = COURSE_CHECKS if args.check == "course" else (args.check,)
+    checks = SPATIAL_CHECKS if args.check == "course" else (args.check,)
     prepared = checks[0] in COURSE_CHECKS
     low_load = args.check == "live-explore"
     environment = os.environ | {

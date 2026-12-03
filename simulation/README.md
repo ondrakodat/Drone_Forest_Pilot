@@ -544,32 +544,43 @@ start the test series from the repository root.
 python scripts/phase10/repeat-warehouse.py logs/prepared-course --check course --runs 2
 ```
 
-Each repetition runs the east, west and blocked north cases in separate,
-fresh instances. Select `course-east`, `course-west` or `course-blocked` to
-run a single case. The runner writes individual logs and a JSONL summary.
+Each repetition runs `course-climb`, `course-descend`, `course-under` and
+`course-blocked` in separate, fresh instances. Select one of these names
+to run a single case. The earlier `course-east` and `course-west` checks
+are available individually. The runner writes individual logs and a JSONL summary.
 
 The course uses the `flight_course` world. Gazebo and the test runner load
-the same layout file. The fixture voxelizes its axis-aligned walls and
-obstacles at 0.20 m resolution before takeoff. This scenario starts the
-localization and vehicle state feeds with camera rendering, LiDAR and
-live mapping disabled. The fixture publishes the prepared map on the
-verification graph just before it submits the candidate.
+the same layout file. The fixture voxelizes its axis-aligned walls,
+floor obstacles and suspended beam at 0.20 m resolution before takeoff.
+This scenario starts the localization and vehicle state feeds with camera
+rendering, LiDAR and live mapping disabled. The fixture publishes the
+prepared map on the verification graph just before it submits the candidate.
 
-Both clear cases preserve the altitude measured in Hold and target 0.28 m
-east or west of the pad. They require a positive independent clearance
-result, a matching motion lease, confirmed Offboard, odometry within 0.08 m
-of the checkpoint, then confirmed Hold and landing. The north case
-requires an occupied-voxel rejection and zero Offboard setpoints before
-landing. The same test also checks the independent clearance result.
+The climb and descent each command 0.16 m on X, 0.10 m on Y and 0.23 m
+on Z in their respective directions. The low north route descends
+0.14 m and requires measured entry into the footprint of the beam.
+The upper path shares its horizontal endpoint and targets Z = 3.30 m.
+In the blocked case, the independent clearance service must clear the
+lower path from the same measured start and reject the upper path.
+The upper path also requires a matching supervisor rejection,
+confirmed Hold and zero Offboard setpoints.
+
+Each flown case requires a matching motion lease, confirmed Offboard,
+measured progress on each commanded axis and odometry within 0.08 m of the
+endpoint. It then requires confirmed Hold, landing and disarm.
 [Course layout](scenarios/flight_course.json)
 
-| Case | Recorded checks | Measured result |
+| Case | Repeat series | Measured result |
 | --- | ---: | --- |
-| East | 2 / 2 | Arrived within 0.078–0.080 m of the fixed checkpoint |
-| West | 2 / 2 | Arrived within 0.078–0.079 m of the fixed checkpoint |
-| Blocked north | 2 / 2 | Independent clearance and the supervisor rejected the barrier; zero setpoints emitted |
+| Diagonal climb | 2 / 2 | Measured altitude gain of 0.209–0.231 m with motion in X and Y |
+| Diagonal descent | 2 / 2 | Measured altitude loss of 0.162–0.190 m with motion in X and Y |
+| Under the beam | 2 / 2 | Measured altitude loss of 0.089–0.092 m and entry into the footprint of the beam |
+| Higher north approach | 2 / 2 | Clearance approved the lower path from the same start and rejected the upper path. PX4 stayed in Hold with zero trajectory setpoints. |
 
-PX4 landed and disarmed in each case.
+PX4 landed and disarmed on all eight runs in the repeat series. In the
+initial series, one attempt under the beam lost motion permission at entry
+to Offboard, for a result of 7 / 8. The repeat series used the course's
+50 ms safety check period with a 200 ms motion lease.
 
 ## Verify Hold after a sensor-detected obstacle
 

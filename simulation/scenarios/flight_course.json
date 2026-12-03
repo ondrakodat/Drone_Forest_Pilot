@@ -1,24 +1,30 @@
 {
   "flight_course": {
     "floor_color": "0.36 0.43 0.46 1",
-    "ceiling_height": 4.0,
+    "ceiling_height": 5.0,
     "trees": [],
     "obstacles": [
-      [0, -2.9, 8, 0.2, 4, 0],
-      [0, 2.9, 8, 0.2, 4, 0],
-      [-3.9, 0, 0.2, 6, 4, 0],
-      [3.9, 0, 0.2, 6, 4, 0],
-      [0, 1.30, 1.4, 0.24, 3.8, 0],
+      [0, -2.9, 8, 0.2, 5, 0],
+      [0, 2.9, 8, 0.2, 5, 0],
+      [-3.9, 0, 0.2, 6, 5, 0],
+      [3.9, 0, 0.2, 6, 5, 0],
+      [0, 1.72, 1.4, 0.24, 3.8, 0],
       [2.4, -1.7, 1, 0.6, 2.8, 0]
+    ],
+    "elevated_boxes": [
+      {"center": [0, 0.46, 4.0], "size": [1.0, 0.48, 0.4]}
     ],
     "test_map": {
       "origin": [-4, -3, 0],
       "resolution": 0.2,
-      "size": [40, 30, 20],
+      "size": [40, 30, 25],
       "routes": {
         "course-east": {"end_xy": [0.28, 0], "clear": true},
         "course-west": {"end_xy": [-0.28, 0], "clear": true},
-        "course-blocked": {"end_xy": [0, 0.6], "clear": false}
+        "course-climb": {"offset_xyz": [0.16, -0.10, 0.23], "clear": true},
+        "course-descend": {"offset_xyz": [-0.16, 0.10, -0.23], "clear": true},
+        "course-under": {"end_xy": [0, 0.30], "delta_z": -0.14, "min_y": 0.24, "clear": true},
+        "course-blocked": {"end_xy": [0, 0.30], "end_z": 3.30, "clear_alternative": "course-under", "clear": false}
       }
     }
   }

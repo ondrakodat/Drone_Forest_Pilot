@@ -40,7 +40,7 @@ from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
 from forestpilot_sensors.points import read_xyz
-from prepared_course import COURSE_CHECKS, load_course, occupancy_message as course_occupancy
+from prepared_course import COURSE_CHECKS, endpoint, load_course, occupancy_message as course_occupancy
 
 BASE = "/forestpilot/verification/"
 FOLLOW = "/forestpilot/follow_check/"
@@ -401,13 +401,15 @@ class CourseFixture(Fixture):
         self.clearance = node.create_client(CheckClearance, BASE + "safety/check_clearance")
 
     def fly_course(self, check):
-        route = self.layout["test_map"]["routes"][check]
+        routes = self.layout["test_map"]["routes"]
+        route = routes[check]
         pose = self.data["odometry"].pose.pose
         location = xyz(pose.position)
         assert hypot(*location[:2]) <= 0.12, f"course takeoff drifted from the pad: {location}"
-        x, y = route["end_xy"]
-        target = float(x), float(y), location[2]
+        target = endpoint(route, location)
         rotation = (*xyz(pose.orientation), pose.orientation.w)
+        print(f"COURSE_PLAN: {check} start={tuple(round(axis, 3) for axis in location)} "
+              f"target={tuple(round(axis, 3) for axis in target)}", flush=True)
         self.identity += 1
         header = self.header()
         self.prepared_map.header = header
@@ -424,6 +426,15 @@ class CourseFixture(Fixture):
         expected = CheckClearance.Response.CLEAR if route["clear"] else CheckClearance.Response.OCCUPIED
         assert (proof.trajectory_id, proof.map_revision, proof.result) == (self.identity, self.revision, expected), proof
         if not route["clear"]:
+            lower = endpoint(routes[route["clear_alternative"]], location)
+            assert lower[:2] == target[:2] and lower[2] < target[2]
+            comparison = deepcopy(self.plan)
+            comparison.trajectory_id += 1
+            comparison.points = stationary_leg(location, rotation, lower, 3 * SECOND_NS)
+            clear_below = self.call(self.clearance, CheckClearance.Request(candidate=comparison))
+            assert (clear_below.trajectory_id, clear_below.map_revision, clear_below.result) == (
+                comparison.trajectory_id, self.revision, CheckClearance.Response.CLEAR,
+            ), clear_below
             since_mode = len(self.mode_changes)
             response = self.call(self.start, Trigger.Request())
             assert not response.success, response
@@ -431,26 +442,32 @@ class CourseFixture(Fixture):
             self.wait(lambda: monotonic() >= quiet_until, "observe Hold after refusing the blocked route", timeout=2)
             assert self.mode(HOLD) and not self.setpoints
             assert all(mode != OFFBOARD for _, mode, _ in self.mode_changes[since_mode:])
-            print(f"PASS: {check} rejected the modeled obstacle and withheld all setpoints ({proof.detail})", flush=True)
+            print(f"PASS: {check} cleared the lower route at the same XY, rejected the higher route "
+                  f"and withheld all setpoints ({proof.detail})", flush=True)
             return
 
         self.enter()
-        planned_distance = dist(location, target)
+        planned_offset = tuple(end - start for start, end in zip(location, target))
+        min_y = route.get("min_y", float("-inf"))
 
         def arrived():
             current = xyz(self.data["odometry"].pose.pose.position)
-            return (self.mode(OFFBOARD) and dist(location, current) >= 0.6 * planned_distance
-                    and dist(current, target) <= 0.08)
+            if self.inhibited_at is not None:
+                raise RuntimeError(f"{check} lost motion permission before reaching the endpoint at {current}")
+            advanced = all(abs(delta) < 0.05 or (position - start) * delta >= 0.6 * delta ** 2
+                           for start, position, delta in zip(location, current, planned_offset))
+            return self.mode(OFFBOARD) and advanced and current[1] >= min_y and dist(current, target) <= 0.08
 
         self.wait(arrived, f"PX4 did not reach the fixed {check} endpoint")
         final = xyz(self.data["odometry"].pose.pose.position)
+        measured_offset = tuple(round(end - start, 3) for start, end in zip(location, final))
         since_event, since_ack = len(self.events), len(self.acknowledgements)
         withdrawn_at = monotonic_ns()
         self.withdraw()
         self.wait(lambda: self.confirmed_hold(since_event, since_ack), f"PX4 did not confirm Hold after {check}")
         self.report_timing(withdrawn_at)
-        print(f"PASS: {check} reached {target[:2]}, moved {dist(location, final):.3f} m "
-              f"with {dist(final, target):.3f} m position error", flush=True)
+        print(f"PASS: {check} measured delta_xyz={measured_offset} m, "
+              f"position error={dist(final, target):.3f} m", flush=True)
 
 
 def with_priming(points):

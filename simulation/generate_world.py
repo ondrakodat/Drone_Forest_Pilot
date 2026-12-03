@@ -151,6 +151,12 @@ def generate_world(scenario, layout, lidar_scan="forward"):
             {"size": vector(length, width, height)}, (0, 0, height / 2, 0, 0, yaw),
             "0.38 0.36 0.31 1",
         )
+    for index, box in enumerate(layout.get("elevated_boxes", ()), start=1):
+        x, y, z = box["center"]
+        solid(
+            static_link(world, f"elevated_{index:02}", x, y), "block", "box",
+            {"size": vector(*box["size"])}, (0, 0, z, 0, 0, 0), "0.72 0.47 0.24 1",
+        )
 
     vehicle = element(world, "model", name="x500_depth_0")
     element(vehicle, "pose", "0 0 0.25 0 0 0")
