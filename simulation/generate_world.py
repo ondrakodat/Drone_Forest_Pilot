@@ -105,6 +105,7 @@ def add_lidar(vehicle, scan_profile):
 
 
 def generate_world(scenario, layout, lidar_scan="forward"):
+    prepared = "test_map" in layout
     sdf = ET.Element("sdf", version="1.9")
     world = element(sdf, "world", name=f"forest_{scenario}")
     physics = element(world, "physics", name="forest_step", type="ignored")
@@ -121,6 +122,8 @@ def generate_world(scenario, layout, lidar_scan="forward"):
         element(coordinates, tag, value)
 
     for filename, name in WORLD_SYSTEMS.items():
+        if prepared and name == "Sensors":
+            continue
         plugin = element(world, "plugin", filename=f"gz-sim-{filename}-system", name=f"gz::sim::systems::{name}")
         if name == "Sensors":
             element(plugin, "render_engine", "ogre2")
@@ -152,7 +155,8 @@ def generate_world(scenario, layout, lidar_scan="forward"):
     vehicle = element(world, "model", name="x500_depth_0")
     element(vehicle, "pose", "0 0 0.25 0 0 0")
     element(element(vehicle, "include", merge="true"), "uri", "model://x500_depth")
-    add_lidar(vehicle, lidar_scan)
+    if not prepared:
+        add_lidar(vehicle, lidar_scan)
     odometry = element(
         vehicle, "plugin", filename="gz-sim-odometry-publisher-system", name="gz::sim::systems::OdometryPublisher",
     )

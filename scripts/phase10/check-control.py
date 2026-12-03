@@ -40,6 +40,7 @@ from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
 from forestpilot_sensors.points import read_xyz
+from prepared_course import COURSE_CHECKS, load_course, occupancy_message as course_occupancy
 
 BASE = "/forestpilot/verification/"
 FOLLOW = "/forestpilot/follow_check/"
@@ -262,16 +263,8 @@ class Fixture:
         pose = self.data["odometry"].pose.pose
         p, q = pose.position, pose.orientation
         location, rotation = (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
-        zero = (0.0, 0.0, 0.0)
-        first = Sample(0, location, rotation, zero, zero)
-        # Leave time for PX4 to receive a continuous heartbeat and confirm the Offboard transition.
-        hold = Sample(2_200_000_000, location, rotation, zero, zero)
         target = (location[0] + distance, location[1], location[2])
-        motion = rest_to_rest(hold, target, rotation, MotionLimits(), slots=100)
-        final = motion[-1]
-        settle = Sample(final.elapsed_ns + settle_ns, target, rotation, zero, zero)
-        points = [trajectory_point(sample) for sample in (first, hold, *motion, settle)]
-        self.play(points, header)
+        self.play(stationary_leg(location, rotation, target, settle_ns), header)
         return location
 
     def corridor(self, occupied=None):
@@ -283,13 +276,16 @@ class Fixture:
                             for cell in product(range(12), range(12), range(10))]
         return occupancy
 
-    def play(self, points, header):
+    def publish_candidate(self, points, header):
         expires = stamp_ns(header.stamp) + stamp_ns(points[-1].time_from_start) + 500_000_000
         self.plan = TrajectoryCandidate(
             header=header, trajectory_id=self.identity, map_revision=self.revision, points=points,
             expires_at=Time(nanoseconds=expires).to_msg(),
         )
         self.trajectory.publish(self.plan)
+
+    def play(self, points, header):
+        self.publish_candidate(points, header)
         self.wait(lambda: "permission" in self.data and self.data["permission"].granted
                   and self.data["permission"].trajectory_id == self.identity, "no safety lease")
 
@@ -384,6 +380,77 @@ class Fixture:
 
 def xyz(point):
     return point.x, point.y, point.z
+
+
+def stationary_leg(location, rotation, target, settle_ns):
+    zero = (0.0, 0.0, 0.0)
+    first = Sample(0, location, rotation, zero, zero)
+    # Leave time for PX4 to receive a continuous heartbeat and confirm Offboard.
+    hold = Sample(2_200_000_000, location, rotation, zero, zero)
+    motion = rest_to_rest(hold, target, rotation, MotionLimits(), slots=100)
+    settle = Sample(motion[-1].elapsed_ns + settle_ns, target, rotation, zero, zero)
+    return [trajectory_point(sample) for sample in (first, hold, *motion, settle)]
+
+
+class CourseFixture(Fixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.layout = load_course()
+        self.revision += 1
+        self.prepared_map = course_occupancy(self.layout, self.revision)
+        self.clearance = node.create_client(CheckClearance, BASE + "safety/check_clearance")
+
+    def fly_course(self, check):
+        route = self.layout["test_map"]["routes"][check]
+        pose = self.data["odometry"].pose.pose
+        location = xyz(pose.position)
+        assert hypot(*location[:2]) <= 0.12, f"course takeoff drifted from the pad: {location}"
+        x, y = route["end_xy"]
+        target = float(x), float(y), location[2]
+        rotation = (*xyz(pose.orientation), pose.orientation.w)
+        self.identity += 1
+        header = self.header()
+        self.prepared_map.header = header
+        self.map.publish(self.prepared_map)
+        self.publish_candidate(stationary_leg(location, rotation, target, 3 * SECOND_NS), header)
+
+        def decided():
+            lease = self.data.get("permission")
+            return (lease is not None and (lease.trajectory_id, lease.map_revision) == (self.identity, self.revision)
+                    and (lease.granted if route["clear"] else not lease.granted and "occupied voxel" in lease.detail))
+
+        self.wait(decided, f"supervisor did not report the expected result for {check}")
+        proof = self.call(self.clearance, CheckClearance.Request(candidate=self.plan))
+        expected = CheckClearance.Response.CLEAR if route["clear"] else CheckClearance.Response.OCCUPIED
+        assert (proof.trajectory_id, proof.map_revision, proof.result) == (self.identity, self.revision, expected), proof
+        if not route["clear"]:
+            since_mode = len(self.mode_changes)
+            response = self.call(self.start, Trigger.Request())
+            assert not response.success, response
+            quiet_until = monotonic() + 0.3
+            self.wait(lambda: monotonic() >= quiet_until, "observe Hold after refusing the blocked route", timeout=2)
+            assert self.mode(HOLD) and not self.setpoints
+            assert all(mode != OFFBOARD for _, mode, _ in self.mode_changes[since_mode:])
+            print(f"PASS: {check} rejected the modeled obstacle and withheld all setpoints ({proof.detail})", flush=True)
+            return
+
+        self.enter()
+        planned_distance = dist(location, target)
+
+        def arrived():
+            current = xyz(self.data["odometry"].pose.pose.position)
+            return (self.mode(OFFBOARD) and dist(location, current) >= 0.6 * planned_distance
+                    and dist(current, target) <= 0.08)
+
+        self.wait(arrived, f"PX4 did not reach the fixed {check} endpoint")
+        final = xyz(self.data["odometry"].pose.pose.position)
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        withdrawn_at = monotonic_ns()
+        self.withdraw()
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), f"PX4 did not confirm Hold after {check}")
+        self.report_timing(withdrawn_at)
+        print(f"PASS: {check} reached {target[:2]}, moved {dist(location, final):.3f} m "
+              f"with {dist(final, target):.3f} m position error", flush=True)
 
 
 def with_priming(points):
@@ -1296,17 +1363,28 @@ def verify(fixture, offboard_pid, check):
         fixture.handoff()
     elif check == "live-envelope":
         fixture.check_live_envelope()
-    elif check in ("live-explore", "live-obstacle"):
+    elif check in ("live-explore", "live-obstacle", *COURSE_CHECKS):
         try:
-            fixture.explore(block_with_obstacle=check == "live-obstacle")
-        except RuntimeError:
-            if fixture.inhibited_at is not None:
+            if check in COURSE_CHECKS:
+                fixture.fly_course(check)
+            else:
+                fixture.explore(block_with_obstacle=check == "live-obstacle")
+        except (RuntimeError, AssertionError) as error:
+            if check not in COURSE_CHECKS and isinstance(error, AssertionError):
+                raise
+            course_offboard = check in COURSE_CHECKS and fixture.mode(OFFBOARD)
+            if course_offboard:
+                fixture.withdraw()
+            if course_offboard or fixture.inhibited_at is not None:
                 fixture.wait(lambda: fixture.mode(HOLD)
                              or fixture.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED,
                              "PX4 did not reach Hold or disarm after inhibition", timeout=120)
             if fixture.mode(HOLD):
                 fixture.land(timeout=120, **no_target)
-                print("LIVE_EXPLORE: landed and disarmed after withholding motion", flush=True)
+                if check in COURSE_CHECKS:
+                    print("COURSE: landed and disarmed after an incomplete check", flush=True)
+                else:
+                    print("LIVE_EXPLORE: landed and disarmed after withholding motion", flush=True)
             raise
     elif check == "priming-map":
         fixture.revalidate_during_priming()
@@ -1332,17 +1410,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
                                           "planner-revalidate", "pending-map", "priming-map", "live-envelope",
-                                          "pending-offboard-map", "lost-offboard-reply", "live-explore", "live-obstacle"])
+                                          "pending-offboard-map", "lost-offboard-reply", "live-explore", "live-obstacle",
+                                          *COURSE_CHECKS])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
         raise ValueError("the control check needs its isolated SITL adapter process")
+    if args.check in COURSE_CHECKS and os.environ.get("FOREST_SCENARIO") != "flight_course":
+        raise ValueError("the prepared map requires the matching Gazebo flight course")
     rclpy.init()
     node = rclpy.create_node("sitl_control_probe")
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
+            fixture = {**dict.fromkeys(COURSE_CHECKS, CourseFixture),
+                       "follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,
                        "lost-offboard-reply": PendingOffboardMapFixture,

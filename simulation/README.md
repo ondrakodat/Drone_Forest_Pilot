@@ -535,6 +535,42 @@ the command exits nonzero if any run failed. Use `--image` to select an already
 built ROS image and `--mapping-period` to vary the map publication period in
 seconds. Choose a new output directory for each series.
 
+## Fly the prepared test course
+
+Build the ROS image and pull the PX4 SITL image as described above, then
+start the test series from the repository root.
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/prepared-course --check course --runs 2
+```
+
+Each repetition runs the east, west and blocked north cases in separate,
+fresh instances. Select `course-east`, `course-west` or `course-blocked` to
+run a single case. The runner writes individual logs and a JSONL summary.
+
+The course uses the `flight_course` world. Gazebo and the test runner load
+the same layout file. The fixture voxelizes its axis-aligned walls and
+obstacles at 0.20 m resolution before takeoff. This scenario starts the
+localization and vehicle state feeds with camera rendering, LiDAR and
+live mapping disabled. The fixture publishes the prepared map on the
+verification graph just before it submits the candidate.
+
+Both clear cases preserve the altitude measured in Hold and target 0.28 m
+east or west of the pad. They require a positive independent clearance
+result, a matching motion lease, confirmed Offboard, odometry within 0.08 m
+of the checkpoint, then confirmed Hold and landing. The north case
+requires an occupied-voxel rejection and zero Offboard setpoints before
+landing. The same test also checks the independent clearance result.
+[Course layout](scenarios/flight_course.json)
+
+| Case | Recorded checks | Measured result |
+| --- | ---: | --- |
+| East | 2 / 2 | Arrived within 0.078–0.080 m of the fixed checkpoint |
+| West | 2 / 2 | Arrived within 0.078–0.079 m of the fixed checkpoint |
+| Blocked north | 2 / 2 | Independent clearance and the supervisor rejected the barrier; zero setpoints emitted |
+
+PX4 landed and disarmed in each case.
+
 ## Verify Hold after a sensor-detected obstacle
 
 Start a fresh warehouse instance with the same map and graph options

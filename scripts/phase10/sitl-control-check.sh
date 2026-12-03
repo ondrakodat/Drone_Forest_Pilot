@@ -3,7 +3,13 @@ set -euo pipefail
 
 check=${1:-motion}
 scenario=${FOREST_SCENARIO:-}
-if [[ ( $scenario != open && ( $check != live-* || $scenario != warehouse ) ) || ${GZ_IP:-} != 127.0.0.1 ||
+expected_scenario=open
+case "$check" in
+    live-*) expected_scenario=warehouse ;;
+    course-*) expected_scenario=flight_course ;;
+esac
+if [[ $scenario != "$expected_scenario" && ( $check == course-* || $scenario != open ) ]] ||
+   [[ ${GZ_IP:-} != 127.0.0.1 ||
       ${ROS_AUTOMATIC_DISCOVERY_RANGE:-} != LOCALHOST || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
     echo "Run inside the isolated Compose service with normal Offboard disabled and the required scenario." >&2
     exit 1

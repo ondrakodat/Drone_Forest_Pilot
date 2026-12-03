@@ -30,6 +30,17 @@ main aisle. The disarmed Gazebo checks exercise live voxel mapping, RViz
 products and independent rejection of a path through occupied geometry.
 [Warehouse coordinates](../../simulation/scenarios/indoor.json)
 
+## Prepared flight course
+
+Select `flight_course` for an 8 × 6 m indoor layout with fixed checkpoints
+and a barrier on the north approach. The test fixture converts the same
+axis-aligned boxes that Gazebo renders and collides with into an occupancy
+grid at 0.20 m resolution. Gazebo odometry supplies the measured
+start and finish. The runner can exercise the course without starting
+the live mapper.
+[Course coordinates and checkpoints](../../simulation/scenarios/flight_course.json) ·
+[Run the course](../../simulation/README.md#fly-the-prepared-test-course)
+
 ## Fault scenarios
 
 | Scenario | Expected check |

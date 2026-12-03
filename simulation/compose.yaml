@@ -25,6 +25,7 @@ services:
       - ../scripts/phase7:/exploration-checks:ro
       - ../scripts/phase9:/safety-checks:ro
       - ../scripts/phase10:/control-checks:ro
+      - ./scenarios/flight_course.json:/flight-course.json:ro
     command: ["bash", "/checks/ros-sitl.sh"]
 
   sitl:

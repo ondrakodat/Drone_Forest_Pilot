@@ -1,4 +1,4 @@
-"""Repeat a warehouse SITL check with a fresh PX4 and Gazebo instance each time."""
+"""Repeat warehouse or prepared course checks with fresh PX4 and Gazebo instances."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 from time import monotonic
 
+from prepared_course import COURSE_CHECKS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,7 +63,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new directory for the separate flight logs and summary")
     parser.add_argument("--runs", type=int, default=4)
-    parser.add_argument("--check", choices=("live-explore", "live-obstacle"), default="live-explore")
+    parser.add_argument("--check", choices=("live-explore", "live-obstacle", "course", *COURSE_CHECKS),
+                        default="live-explore")
     parser.add_argument("--image", default="forestpilot-phase2:local", help="already built local ROS image")
     parser.add_argument("--mapping-period", type=float, default=0.63, help="occupancy publication period in seconds")
     args = parser.parse_args()
@@ -76,34 +78,39 @@ def main():
     override.write_text(json.dumps({"services": {"ros": {"image": args.image}}}), encoding="utf-8")
     compose = ["docker", "compose", "-f", str(ROOT / "simulation/compose.yaml"), "-f", str(override),
                "-p", f"forestpilot-warehouse-{os.getpid()}"]
-    arrival = args.check == "live-explore"
+    checks = COURSE_CHECKS if args.check == "course" else (args.check,)
+    prepared = checks[0] in COURSE_CHECKS
+    low_load = args.check == "live-explore"
     environment = os.environ | {
-        "FOREST_SCENARIO": "warehouse",
-        "FORESTPILOT_MAPPING_LIDAR": "1",
+        "FOREST_SCENARIO": "flight_course" if prepared else "warehouse",
+        "FORESTPILOT_MAPPING_LIDAR": str(int(not prepared)),
         "FORESTPILOT_LIDAR_SCAN": "panoramic-upper",
-        "FORESTPILOT_MAPPING_PERIOD_SEC": str(args.mapping_period),
+        "FORESTPILOT_MAPPING_PERIOD_SEC": "" if prepared else str(args.mapping_period),
         "FORESTPILOT_SITL_SENSOR_ONLY": "1",
-        "FORESTPILOT_SITL_LOW_LOAD": str(int(arrival)),
-        "FORESTPILOT_SITL_COMPACT_RGB": str(int(not arrival)),
+        "FORESTPILOT_SITL_LOW_LOAD": str(int(low_load)),
+        "FORESTPILOT_SITL_COMPACT_RGB": str(int(not prepared and not low_load)),
         "FORESTPILOT_FOLLOW_TARGET_ID": "0",
         "FORESTPILOT_SITL_OFFBOARD": "0",
     }
 
     passed = 0
+    total = args.runs * len(checks)
     print(f"Logs at {output}", flush=True)
     with (output / "summary.jsonl").open("w", encoding="utf-8") as summary:
-        for index in range(1, args.runs + 1):
-            result = run_check(compose, args.check, output / f"run-{index:02}", environment)
+        for index in range(1, total + 1):
+            check = checks[(index - 1) % len(checks)]
+            result = run_check(compose, check, output / f"run-{index:02}", environment)
             passed += result["exit_code"] == 0
             summary.write(json.dumps({
-                "run": index, "check": args.check, "image": args.image, "mapping_period_sec": args.mapping_period,
+                "run": index, "check": check, "image": args.image,
+                "mapping_period_sec": None if prepared else args.mapping_period,
                 **result,
             }) + "\n")
             summary.flush()
-            print(f"{index}/{args.runs} {'PASS' if result['exit_code'] == 0 else 'FAIL'} {result['detail']}".rstrip(),
+            print(f"{index}/{total} {check} {'PASS' if result['exit_code'] == 0 else 'FAIL'} {result['detail']}".rstrip(),
                   flush=True)
-    print(f"{args.check} passed {passed}/{args.runs}", flush=True)
-    return int(passed != args.runs)
+    print(f"{args.check} passed {passed}/{total}", flush=True)
+    return int(passed != total)
 
 
 if __name__ == "__main__":
