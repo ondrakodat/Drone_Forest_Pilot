@@ -39,8 +39,9 @@ ros2 launch forestpilot_bringup localization_view.launch.py view:=mapping
 
 | Verification | Recorded result |
 | --- | --- |
-| Clean ROS 2 Jazzy workspace | 12 packages built and 64 tests passed. |
+| Clean ROS 2 Jazzy workspace | 12 packages built and 67 tests passed. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
+| Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Controlled PX4 follow and map handoff | Separate fixtures exercised bounded follow, Hold on track loss, and rejection of a delayed clearance response for a superseded map revision. |

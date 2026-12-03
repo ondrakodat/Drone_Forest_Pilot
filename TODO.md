@@ -454,6 +454,7 @@ the medium forest verified telemetry expiry, reconnection and sensor recovery.
 - [x] Handle missing frames.
 - [x] Handle invalid depth measurements.
 - [x] Convert valid depth measurements into spatial data.
+- [x] Skip normalized image copies for topics with no subscribers.
 
 ## 8.2 LiDAR processing
 
@@ -558,6 +559,7 @@ This is one of the central components of ForestPilot.
 - [x] Measure map update time.
 - [x] Measure memory consumption.
 - [x] Measure point cloud processing time.
+- [x] Reduce snapshot conversion time and memory in mapping consumers.
 - [x] Implement configurable map resolution.
 - [x] Evaluate map update frequency.
 

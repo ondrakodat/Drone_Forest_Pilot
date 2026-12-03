@@ -183,6 +183,26 @@ The live perception check passed in all seven forest layouts.
 
 [Reproduce the Phase 3 checks](../simulation/README.md#verify-normalized-camera-and-lidar-data)
 
+### Camera image work with no subscribers
+
+On 2026-12-03, a standalone ROS 2 camera processor accepted 60 frames
+per stream after six warm-up frames. Both builds used RGB8 at 1920 × 1080
+and 16-bit depth at 640 × 480 with zero output subscribers. The timings
+cover the receive callbacks with already decoded input messages. The
+table reports the middle run value from three alternating runs.
+
+| Callback | Previous median | Updated median | Previous p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| RGB | 1.775 ms | 0.026 ms | 2.370 ms | 0.052 ms |
+| Depth and projection | 2.519 ms | 1.488 ms | 3.611 ms | 2.571 ms |
+
+The receive callbacks keep input health checks and depth projection
+active. Each image publisher creates and publishes its output when a
+subscriber matches. In the live open-forest test, occupancy and its RViz
+products arrived with no image subscribers. A subsequently connected
+subscriber received normalized RGB, synchronized metric depth and
+calibration, optical XYZ and the same IMU alignment checks.
+
 ## Phase 4 verification record
 
 The Jazzy workspace built all 11 packages and passed 21 tests on 2026-12-01.
@@ -383,6 +403,47 @@ matched the earlier build's occupancy digest and dictionary insertion order
 across every replay map, ending at 13,962 observed voxels with depth and
 16,361 with both sensors. The 12 mapping tests passed in the rebuilt package.
 A separate clean workspace built 12 packages and passed all 64 tests.
+
+### Occupancy snapshot consumption
+
+On 2026-12-03, the reader benchmark ran 60 measured revisions after
+four warm-up revisions. It compared three alternating runs of each
+version. The ROS messages were already deserialized. The figures therefore
+cover validated snapshot construction and a 0.30 m swept-volume query
+inside the consumer. The new reader stores the usual ROS uint32 indices
+as Python integers and uses direct bound checks for integer triples.
+
+| Workload | Previous median | Updated median | Previous p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Snapshot construction, 1,600 voxels | 11.427 ms | 1.131 ms | 14.275 ms | 1.575 ms |
+| Snapshot construction, 18,152 voxels | 132.769 ms | 15.228 ms | 152.817 ms | 18.380 ms |
+| Swept-volume query, 18,152 voxels | 0.834 ms | 0.087 ms | 1.431 ms | 0.133 ms |
+
+The table gives the middle run value for each statistic. Both versions
+produced the same ordered cell and clearance digest. The benchmark
+checked clear, occupied and unknown approaches and their reported cell
+counts. Traced Python memory retained by one 18,152-voxel snapshot fell
+from 2,862.2 to 1,585.8 KiB. That figure covers the additional snapshot
+allocation with the message already in memory.
+
+The optimized snapshot reader also ran the live panoramic-upper
+warehouse probe in PX4 SITL. All 12 approaches were geometrically clear.
+The follower reported 11 ready goals and the planner reported nine
+direct known-free routes in the 12 samples. The supervisor issued zero
+positive permissions. Its most frequent denial was a planner report
+waiting for a goal on the latest revision. PX4 landed and disarmed.
+[Repeat the snapshot benchmark](../simulation/README.md#verify-and-view-the-3d-occupancy-map)
+
+A first open-forest planner revalidation run lost its permission and
+returned to Hold before exercising the map updates. The combined
+optimized build on a fresh instance completed two planner-generated legs,
+moved 0.36 m in Offboard and rebound the same executing trajectory on two
+clear map revisions in 94.79 ms and 87.16 ms. A blocked revision inhibited
+setpoints after 34.19 ms with zero late setpoints. PX4 confirmed Hold, then
+landed and disarmed.
+
+A clean workspace with both optimizations built all 12 packages and passed
+67 tests. The ROS launch, live Gazebo bridge and PX4 DDS smoke checks passed.
 
 ## Occupancy publication timing
 

@@ -146,6 +146,18 @@ python3 scripts/phase5/benchmark-voxel-rays.py --with-lidar
 
 [Recorded replay and live timings](../docs/development-environment.md#voxel-ray-traversal-timing)
 
+To measure the receiving side, replay a deserialized occupancy message.
+The benchmark reports snapshot construction, retained Python memory and
+swept-volume query time. Its digest includes ordered cell states and the
+clearance outcomes.
+
+```bash
+python3 scripts/phase5/benchmark-occupancy-snapshot.py --voxels 1600
+python3 scripts/phase5/benchmark-occupancy-snapshot.py
+```
+
+[Snapshot consumer results](../docs/development-environment.md#occupancy-snapshot-consumption)
+
 To measure publication separately, run the map benchmark in the same ROS
 environment. It reports construction and serialization times for all three
 outputs, plus a digest of their decoded fields.
