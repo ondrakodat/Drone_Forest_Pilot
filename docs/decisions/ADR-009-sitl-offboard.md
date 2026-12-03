@@ -55,8 +55,10 @@ occupancy revision.
   clearance for that exact revision. It sends no lease extension while it
   waits. An obstructed path, other input fault or expired prior lease
   revokes authority. A successful check changes only the bound map revision
-  and preserves the candidate identity, samples and timing. The adapter
-  accepts the new binding while the previous lease is still valid.
+  and preserves the candidate identity, samples and timing. The supervisor
+  checks the independent reply on receipt. The adapter can accept the new
+  binding in armed Hold or confirmed, owned Offboard while the previous
+  lease is still valid. Trajectory setpoints start after Offboard confirmation.
 
 ## Consequences
 

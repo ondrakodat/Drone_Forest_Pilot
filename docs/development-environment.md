@@ -595,6 +595,33 @@ A clean workspace built 12 packages and passed 62 tests. The original
 safety fixture also passed its lease, input expiry and clock reset checks.
 [Repeat the map revalidation check](../simulation/README.md#verify-map-revalidation-during-follow)
 
+### Map update during Offboard priming
+
+The `priming-map` fixture renews the permission for a stationary candidate
+in PX4 Hold after an Offboard start request. In the 2026-12-03 runs, the
+adapter bound the independently cleared map revision 82.41 ms, 134.76 ms and
+88.60 ms after publication. The first trajectory setpoint followed
+confirmed Offboard, and the X500 moved more than 0.18 m. Withdrawing
+the candidate brought it back to Hold before landing and disarm.
+
+The 2026-12-03 `planner-revalidate` run renewed two clear revisions in
+118.21 ms and 117.13 ms. The two legs moved the X500 0.39 m. An occupied
+revision inhibited the adapter in 30.40 ms, with one setpoint observed
+before inhibition. The separate `pending-map` run rejected the obsolete
+proposal and inhibited its replacement in 2.37 ms after withdrawal, with
+zero late setpoints. Both runs ended in Hold, landing and disarm.
+
+### Timed trajectory clearance latency
+
+The clearance query reuses consecutive bounding boxes whose voxels are all
+observed free. It still charges the full volume of each segment to the
+voxel budget and checks nonfree voxels against each segment. On 2026-12-03,
+a 142-sample path with two stationary windows took a median of 1.261 ms
+across 60 calls in ROS 2 Jazzy Docker, down from 4.370 ms. The path charged
+15,085 voxels in both runs. Another 600 seeded comparisons matched the
+result code, detail and charged count while varying path geometry, map
+contents, padding and voxel budgets.
+
 ## Map update during a pending successor
 
 On 2026-12-02, the `pending-map` PX4 SITL fixture held the real clearance
@@ -605,6 +632,25 @@ successor. A replacement on the new revision moved the X500 without a mode
 change. Withdrawing the replacement stopped setpoints in 2.50 ms with no
 late setpoints observed. PX4 confirmed Hold, landed and disarmed.
 [Repeat the pending successor check](../simulation/README.md#verify-map-revalidation-during-follow)
+
+## Live exploration in PX4 SITL
+
+On 2026-12-03, the warehouse probe used the real camera and LiDAR occupancy
+map, a 0.63 s map publication period and the compact RGB simulation profile.
+The explorer selected an observation pose 0.265 m away. The planner and
+supervisor agreed on the candidate and live map identity, and PX4 confirmed
+Offboard. The adapter accepted three new independently cleared revisions
+after Offboard confirmation. Odometry showed 0.063 m of displacement when
+the adapter inhibited motion after losing matching permission. PX4
+acknowledged and confirmed Hold, landed and disarmed.
+A second run selected a 0.263 m leg, confirmed Offboard and recorded
+0.032 m of displacement before inhibition. The supervisor reported that
+the new revision could not be revalidated within the previous lease.
+
+Arrival at a live observation pose and the effect of a new obstacle detected
+by live sensors remain pending. The separate `planner-revalidate` run
+exercises a blocked corridor using a synthetic occupancy revision.
+[Repeat the warehouse exploration probe](../simulation/README.md#exercise-a-live-exploration-leg)
 
 ## Live depth coverage in PX4 SITL
 

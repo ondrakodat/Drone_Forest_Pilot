@@ -36,10 +36,13 @@ planner and timed trajectories.
 
 New map revisions trigger re-evaluation. Keep the target ID when the refreshed
 selection has the same position and yaw. Bind the target to the new revision
-and give its preview the same publication stamp. During navigation, prefer
-an existing pose that remains reachable and still sees a frontier. Withdraw goals when their view or route
-fails validation. Reached or reported-blocked observation cells are excluded
-until the occupancy contents change.
+and give its preview the same publication stamp. While a target is selected
+or being followed, prefer the existing pose while it remains reachable and
+still sees a frontier. The optional `max_observation_distance_m` parameter
+limits travel along the preview path from the current pose. A value of zero
+disables the limit. Withdraw goals when their view or route fails validation.
+Reached or reported-blocked observation cells are excluded until the
+occupancy contents change.
 
 ## Mission lifecycle
 

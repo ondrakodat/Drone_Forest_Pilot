@@ -52,17 +52,21 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| Clean ROS 2 Jazzy workspace | 12 packages built and 69 tests passed. |
+| ROS 2 Jazzy workspace | 12 packages checked and 71 tests passed. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
+| Timed trajectory clearance | Median fell from 4.370 to 1.261 ms for a short path with stationary windows. All 600 comparison cases returned identical results and voxel-budget counts. |
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
+| Live warehouse exploration probe | The explorer chose a 0.265 m observation leg from the live map. PX4 confirmed Offboard and moved 0.063 m before the adapter lost matching permission. PX4 confirmed Hold, landed and disarmed. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
-| Controlled PX4 follow and map handoff | In the latest controlled-corridor run, two planner-generated legs moved the X500 0.39 m. A blocked revision stopped setpoints in 23.49 ms with zero late setpoints. Separate fixtures cover Hold on track loss and delayed clearance on superseded revisions. |
+| Map update while preparing Offboard | In the controlled corridor, the adapter bound the independently cleared map revision in 88.60 ms while PX4 was in Hold. The X500 moved after PX4 confirmed Offboard, then returned to Hold, landed and disarmed. |
+| Controlled PX4 follow and map handoff | Two planner-generated legs moved the X500 0.39 m. A blocked map revision inhibited the adapter in 30.40 ms. One setpoint was observed before inhibition. PX4 confirmed Hold, landed and disarmed. The delayed-clearance fixture rejected the obsolete candidate. |
 
 [Detailed verification and timings](docs/development-environment.md#voxel-ray-traversal-timing) ·
 [Live warehouse and forest runs](docs/development-environment.md#panoramic-lidar-coverage-by-direction) ·
 [Planner timing](docs/development-environment.md#planner-dispatch-on-matching-live-inputs) ·
+[Live exploration probe](simulation/README.md#exercise-a-live-exploration-leg) ·
 [Repeat the warehouse test](simulation/README.md#compare-forward-and-panoramic-lidar)
 
 ## Quick start

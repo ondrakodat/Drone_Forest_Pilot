@@ -3,7 +3,7 @@ set -euo pipefail
 
 check=${1:-motion}
 scenario=${FOREST_SCENARIO:-}
-if [[ ( $scenario != open && ( $check != live-envelope || $scenario != warehouse ) ) || ${GZ_IP:-} != 127.0.0.1 ||
+if [[ ( $scenario != open && ( $check != live-* || $scenario != warehouse ) ) || ${GZ_IP:-} != 127.0.0.1 ||
       ${ROS_AUTOMATIC_DISCOVERY_RANGE:-} != LOCALHOST || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
     echo "Run inside the isolated Compose service with normal Offboard disabled and the required scenario." >&2
     exit 1
@@ -16,7 +16,7 @@ pids=()
 cleanup() {
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
-    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log" "$logs/follow.log" "$logs/planner.log"
+    rm -f "$logs/safety.log" "$logs/clearance.log" "$logs/offboard.log" "$logs/follow.log" "$logs/planner.log" "$logs/explorer.log"
     rmdir "$logs"
 }
 trap cleanup EXIT
@@ -33,13 +33,13 @@ battery_age=10.0
 clearance_remap=()
 map_remap=()
 navigation_inputs='[imu]'
-if [[ $check == handoff || $check == pending-map || $check == planner-* ]]; then
+if [[ $check == handoff || $check == pending-map || $check == planner-* || $check == live-explore ]]; then
     handoff=true
 fi
-if [[ $check == pending-map || $check == planner-* ]]; then
+if [[ $check == pending-map || $check == priming-map || $check == planner-* ]]; then
     fixture_age=30.0
 fi
-if [[ $check == planner-revalidate || $check == pending-map ]]; then
+if [[ $check == planner-revalidate || $check == pending-map || $check == priming-map || $check == live-explore ]]; then
     revalidate=true
     report_period=0.05
 fi
@@ -47,10 +47,14 @@ if [[ $check == pending-map ]]; then
     clearance_remap=(-r safety/check_clearance:=safety/check_clearance_impl)
     battery_age=$fixture_age
 fi
-if [[ $check == live-envelope ]]; then
+if [[ $check == live-* ]]; then
     map_remap=(-r mapping/occupancy:=/forestpilot/mapping/occupancy)
     fixture_age=1.0
     navigation_inputs='[imu,depth]'
+fi
+candidate_age=$fixture_age
+if [[ $check == live-explore ]]; then
+    candidate_age=30.0
 fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" "${map_remap[@]}" \
@@ -59,7 +63,7 @@ fi
     -r health/localization:=/forestpilot/health/localization -r vehicle/state:=/forestpilot/vehicle/state \
     -r vehicle/battery:=/forestpilot/vehicle/battery -p enforce_navigation:=true \
     -p 'required_inputs:=[localization]' -p "navigation_inputs:=$navigation_inputs" \
-    -p "max_candidate_age_sec:=$fixture_age" -p "max_map_age_sec:=$fixture_age" -p "max_battery_age_sec:=$battery_age" \
+    -p "max_candidate_age_sec:=$candidate_age" -p "max_map_age_sec:=$fixture_age" -p "max_battery_age_sec:=$battery_age" \
     -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" -p "report_period_sec:=$report_period" \
     >"$logs/safety.log" 2>&1 &
@@ -98,6 +102,23 @@ if [[ $check == planner-* || $check == live-envelope ]]; then
         -p "max_age_sec:=$fixture_age" -p goal_max_age_sec:=0.35 -p allow_detour:=false -p "allow_handoff:=$handoff" \
         -p horizon_m:=0.30 -p handoff_settle_sec:=2.5 -p "allow_map_revalidation:=$revalidate" \
         >"$logs/planner.log" 2>&1 &
+    pids+=("$!")
+fi
+
+if [[ $check == live-explore ]]; then
+    exploration="$(ros2 pkg prefix forestpilot_exploration)/lib/forestpilot_exploration"
+    planning="$(ros2 pkg prefix forestpilot_planning)/lib/forestpilot_planning"
+    localization=(-r health/localization:=/forestpilot/health/localization)
+    "$exploration/frontier_explorer" "${shared[@]}" "${localization[@]}" "${map_remap[@]}" \
+        -r localization/pose:=/forestpilot/localization/pose \
+        -p max_search_cells:=160 -p max_groups:=12 -p max_viewpoints:=12 -p max_visibility_cells:=16 \
+        -p max_observation_distance_m:=0.60 \
+        >"$logs/explorer.log" 2>&1 &
+    pids+=("$!")
+    "$planning/path_planner" "${shared[@]}" "${odometry[@]}" "${localization[@]}" "${map_remap[@]}" \
+        -r vehicle/state:=/forestpilot/vehicle/state -p "max_age_sec:=$fixture_age" \
+        -p horizon_m:=0.65 -p handoff_settle_sec:=2.5 -p "allow_handoff:=$handoff" \
+        -p "allow_map_revalidation:=$revalidate" >"$logs/planner.log" 2>&1 &
     pids+=("$!")
 fi
 

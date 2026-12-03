@@ -25,6 +25,7 @@ def launch_core(context):
     odometry_topic = LaunchConfiguration("odometry_topic").perform(context)
     config_override = LaunchConfiguration("config").perform(context)
     mapping_lidar_frame = LaunchConfiguration("mapping_lidar_frame").perform(context)
+    mapping_update_period = LaunchConfiguration("mapping_update_period_sec").perform(context)
     safety_navigation = LaunchConfiguration("safety_navigation").perform(context) == "true"
     exploration = LaunchConfiguration("exploration").perform(context) == "true"
     follow_id = int(LaunchConfiguration("follow_target_id").perform(context))
@@ -51,7 +52,9 @@ def launch_core(context):
     overrides = {}
     remappings = {"localization_monitor": [("input/odometry", odometry_topic)]}
     if mapping_lidar_frame:
-        overrides["occupancy_mapper"] = {"lidar_frame": mapping_lidar_frame}
+        overrides.setdefault("occupancy_mapper", {})["lidar_frame"] = mapping_lidar_frame
+    if mapping_update_period:
+        overrides.setdefault("occupancy_mapper", {})["update_period_sec"] = float(mapping_update_period)
     if follow_id:
         overrides["target_follower"] = {"target_id": follow_id}
         overrides["path_planner"] = {"allow_detour": False, "goal_max_age_sec": 0.35}
@@ -84,6 +87,7 @@ def generate_launch_description():
         DeclareLaunchArgument("perception", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("mapping", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("mapping_lidar_frame", default_value="", description="LiDAR acquisition frame for occupancy mapping"),
+        DeclareLaunchArgument("mapping_update_period_sec", default_value="", description="Override the occupancy mapper period"),
         DeclareLaunchArgument("clearance", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("exploration", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("follow_target_id", default_value="0", description="Selected track identity, or zero to disable follow"),

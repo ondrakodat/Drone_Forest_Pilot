@@ -99,7 +99,15 @@ ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-i
     --ros-args -r __node:=sim_imu_transform &
 pids+=("$!")
 follow_id=${FORESTPILOT_FOLLOW_TARGET_ID:-0}
-explore=true
+navigation=true
+if [[ ${FORESTPILOT_SITL_SENSOR_ONLY:-0} == 1 ]]; then
+    if [[ $follow_id != 0 || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
+        echo "Sensor-only SITL requires follow and normal Offboard to be disabled." >&2
+        exit 1
+    fi
+    navigation=false
+fi
+explore=$navigation
 mapping_args=()
 if [[ $follow_id != 0 ]]; then
     explore=false
@@ -107,8 +115,12 @@ fi
 if [[ ${FORESTPILOT_MAPPING_LIDAR:-0} == 1 ]]; then
     mapping_args+=(mapping_lidar_frame:=lidar_link)
 fi
+if [[ -n ${FORESTPILOT_MAPPING_PERIOD_SEC:-} ]]; then
+    mapping_args+=("mapping_update_period_sec:=$FORESTPILOT_MAPPING_PERIOD_SEC")
+fi
 ros2 launch forestpilot_bringup core.launch.py profile:=simulation perception:=true mapping:=true \
-    clearance:=true "exploration:=$explore" "follow_target_id:=$follow_id" planning:=true safety_navigation:=true \
+    "clearance:=$navigation" "exploration:=$explore" "follow_target_id:=$follow_id" \
+    "planning:=$navigation" "safety_navigation:=$navigation" \
     "${mapping_args[@]}" &
 pids+=("$!")
 if [[ ${FORESTPILOT_SITL_OFFBOARD:-0} == 1 ]]; then

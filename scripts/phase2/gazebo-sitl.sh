@@ -10,6 +10,26 @@ share=/opt/px4-gazebo/share/gz
 export GZ_SIM_RESOURCE_PATH="$share/models"
 export GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/px4-gazebo/lib/gz/plugins
 
+if [[ ${FORESTPILOT_SITL_COMPACT_RGB:-0} == 1 ]]; then
+    models="$XDG_DATA_HOME/models"
+    mkdir -p "$models"
+    cp -a "$share/models/OakD-Lite" "$models/"
+    python3 - "$models/OakD-Lite/model.sdf" <<'PY'
+from pathlib import Path
+import sys
+from xml.etree import ElementTree
+
+model = Path(sys.argv[1])
+tree = ElementTree.parse(model)
+image = tree.find(".//sensor[@name='IMX214']/camera/image")
+image.find("width").text = "640"
+image.find("height").text = "360"
+tree.write(model, encoding="utf-8", xml_declaration=True)
+PY
+    export GZ_SIM_RESOURCE_PATH="$models:$GZ_SIM_RESOURCE_PATH"
+    export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
+fi
+
 gz sim -s -r --headless-rendering "$world_file" &
 gazebo=$!
 px4-gazebo -d &

@@ -1,7 +1,7 @@
-"""Verify the isolated PX4 SITL command path with an observed synthetic corridor."""
+"""Verify the isolated PX4 SITL command path with controlled corridors or live mapping."""
 
 import argparse
-from collections import Counter
+from collections import Counter, deque
 from copy import deepcopy
 from itertools import product
 from math import atan2, ceil, cos, dist, floor, hypot, sin
@@ -29,8 +29,9 @@ from std_msgs.msg import Header
 from std_srvs.srv import Trigger
 
 from forestpilot_health.relay import SECOND_NS, stamp_ns
-from forestpilot_interfaces.msg import ExplorationTarget, NavigationPermission, NavigationStatus, OccupancyGrid3D
-from forestpilot_interfaces.msg import OccupancyVoxel, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.msg import ExplorationFeedback, ExplorationTarget, MissionStatus
+from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, OccupancyGrid3D
+from forestpilot_interfaces.msg import OccupancyVoxel, SafetyEvent, TrackedTarget, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.clearance import swept_clearance, vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot
@@ -291,8 +292,7 @@ class Fixture:
         self.wait(lambda: "permission" in self.data and self.data["permission"].granted
                   and self.data["permission"].trajectory_id == self.identity, "no safety lease")
 
-    def enter(self):
-        since, before = len(self.events), len(self.setpoints)
+    def start_priming(self):
         last_attempt = 0
 
         def fresh_permission():
@@ -314,8 +314,39 @@ class Fixture:
             assert response.message == "no fresh permission matches a trajectory", response.message
         else:
             raise RuntimeError("five Offboard requests arrived between positive leases")
+
+    def enter(self):
+        since, before = len(self.events), len(self.setpoints)
+        self.start_priming()
         self.wait(lambda: self.mode(OFFBOARD) and self.confirm(OFFBOARD, since)
                   and len(self.setpoints) > before, "PX4 did not enter confirmed Offboard and consume a setpoint")
+
+    def revalidate_during_priming(self):
+        initial = self.candidate(0.35, settle_ns=2 * SECOND_NS)
+        since = len(self.events)
+        self.start_priming()
+        assert self.mode(HOLD) and not self.setpoints, "priming must start in Hold without motion setpoints"
+        revised = self.corridor((11, 11, 0))
+        revised_at = monotonic_ns()
+        self.map.publish(revised)
+
+        def renewed_in_hold():
+            return self.mode(HOLD) and not self.setpoints and any(
+                item["outcome"] == "map_revalidated" and item["request_id"] == str(revised.revision)
+                for item, _ in self.events[since:]
+            )
+
+        self.wait(renewed_in_hold, "adapter did not bind the new revision while priming in Hold", timeout=4)
+        print(f"PRIMING_MAP: revision={revised.revision} "
+              f"publish_to_binding_ms={(monotonic_ns() - revised_at) / 1e6:.2f}", flush=True)
+        self.wait(lambda: self.mode(OFFBOARD) and self.confirm(OFFBOARD, since) and self.setpoints,
+                  "PX4 did not enter confirmed Offboard after the revision change")
+        self.wait(lambda: self.data["odometry"].pose.pose.position.x - initial[0] > 0.18,
+                  "renewed candidate did not move PX4")
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        self.withdraw()
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "withdrawal did not return PX4 to Hold")
+        print("PASS: exact renewed lease allowed motion only after confirmed Offboard", flush=True)
 
     def withdraw(self):
         self.plan = None
@@ -678,6 +709,149 @@ class PendingMapFixture(HandoffFixture):
         self.report_timing(withdrawn_at)
 
 
+class LiveExplorationFixture(Fixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.recent_faults = deque(maxlen=6)
+        self.mission_changes = deque(maxlen=6)
+        self.verified_scope = None
+        self.verified_revisions = set()
+        self.begin = node.create_client(Trigger, BASE + "exploration/start")
+        self.pause_exploration = node.create_client(Trigger, BASE + "exploration/pause")
+        self.feedback = node.create_publisher(ExplorationFeedback, BASE + "exploration/feedback", 5)
+        for kind, topic, name in (
+            (OccupancyGrid3D, "/forestpilot/mapping/occupancy", "live_map"),
+            (ExplorationTarget, BASE + "exploration/target", "goal"),
+            (TrajectoryCandidate, BASE + "planning/candidate", "candidate"),
+            (NavigationStatus, BASE + "planning/status", "planner_status"),
+        ):
+            node.create_subscription(kind, topic, lambda msg, key=name: self.data.update({key: msg}), RETAINED)
+        node.create_subscription(MissionStatus, BASE + "exploration/status", self.record_mission, RETAINED)
+        node.create_subscription(SafetyEvent, BASE + "safety/events", self.record_fault, 5)
+
+    def record_mission(self, message):
+        previous = self.data.get("mission")
+        if previous is None or (message.state, message.target_id) != (previous.state, previous.target_id):
+            self.mission_changes.append((message.state, message.target_id, message.detail))
+        self.data["mission"] = message
+
+    def record_fault(self, event):
+        if event.unhealthy_inputs:
+            self.recent_faults.append(event.detail)
+
+    def approved_goal(self, after_stamp):
+        live, goal, candidate, status, lease = (
+            self.data.get(key) for key in ("live_map", "goal", "candidate", "planner_status", "permission")
+        )
+        now = stamp_ns(self.header().stamp)
+        if (all((live, goal, candidate, status, lease)) and goal.target_id and candidate.points
+                and status.state == NavigationStatus.CANDIDATE_READY
+                and dist(xyz(candidate.points[-1].pose.position), xyz(goal.goal.pose.position)) < 0.01
+                and candidate.trajectory_id == status.trajectory_id == lease.trajectory_id
+                and live.revision == goal.map_revision == status.map_revision == lease.map_revision
+                and lease.granted and after_stamp < stamp_ns(lease.header.stamp) <= now
+                and now + 20_000_000 < stamp_ns(lease.expires_at)):
+            scope = goal.target_id, candidate.trajectory_id
+            if scope != self.verified_scope:
+                self.verified_scope = scope
+                self.verified_revisions.clear()
+            self.verified_revisions.add(lease.map_revision)
+            if len(self.verified_revisions) >= 2:
+                return goal, candidate, lease
+        return None
+
+    @staticmethod
+    def yaw(q):
+        return atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+    def explore(self):
+        live = self.wait(lambda: self.data.get("live_map"), "live mapper did not publish occupancy")
+        assert live.voxels, "empty live map"
+        started = self.call(self.begin, Trigger.Request())
+        assert started.success, started.message
+        last_attempt = 0
+        since, before = len(self.events), len(self.setpoints)
+        for _ in range(5):
+            try:
+                goal, candidate, lease = self.wait(
+                    lambda: self.approved_goal(last_attempt), "no live frontier stayed authorized across two revisions",
+                    timeout=30,
+                )
+            except RuntimeError:
+                for key in ("goal", "mission", "planner_status"):
+                    print(f"LIVE_EXPLORE {key}: {self.data.get(key)}", flush=True)
+                raise
+            last_attempt = stamp_ns(lease.header.stamp)
+            self.identity = candidate.trajectory_id
+            response = self.call(self.start, Trigger.Request())
+            print(f"LIVE_EXPLORE: map={lease.map_revision} target={goal.target_id} trajectory={self.identity} "
+                  f"start={response.message}", flush=True)
+            if response.success:
+                break
+            assert response.message == "no fresh permission matches a trajectory", response.message
+        else:
+            raise RuntimeError("five live Offboard requests arrived between positive leases")
+        initial = xyz(self.data["odometry"].pose.pose.position)
+        target = xyz(goal.goal.pose.position)
+        target_yaw = self.yaw(goal.goal.pose.orientation)
+        goal_distance = dist(initial, target)
+        assert 0.12 <= goal_distance <= 0.65, f"unexpected first exploration leg: {goal_distance:.3f} m"
+        print(f"LIVE_EXPLORE: required displacement={goal_distance:.3f} m, "
+              f"plan duration={stamp_ns(candidate.points[-1].time_from_start) / SECOND_NS:.2f} s", flush=True)
+        self.wait(lambda: self.mode(OFFBOARD) and self.confirm(OFFBOARD, since)
+                  and len(self.setpoints) > before, "PX4 did not enter confirmed Offboard on the live map")
+        print("LIVE_EXPLORE: PX4 confirmed Offboard and the adapter emitted trajectory setpoints", flush=True)
+
+        def verify_motion_allowed():
+            if self.inhibited_at is not None:
+                moved = dist(initial, xyz(self.data["odometry"].pose.pose.position))
+                raise RuntimeError(f"PX4 motion was inhibited after displacement of {moved:.3f} m. "
+                                   f"Mission transitions: {list(self.mission_changes)}. "
+                                   f"Recent safety faults: {list(self.recent_faults)}")
+
+        last_feedback = None
+
+        def acknowledge(state):
+            nonlocal last_feedback
+            current = self.data.get("goal")
+            mission = self.data.get("mission")
+            if mission and state == ExplorationFeedback.STARTED and mission.state == MissionStatus.NAVIGATING:
+                return mission.target_id == goal.target_id
+            if mission and state == ExplorationFeedback.REACHED and mission.detail == "observation pose reached":
+                return True
+            verify_motion_allowed()
+            if current and current.target_id == goal.target_id and self.mode(OFFBOARD):
+                scope = current.map_revision, state
+                now = monotonic()
+                if last_feedback is None or scope != last_feedback[0] or now - last_feedback[1] >= 0.1:
+                    self.feedback.publish(ExplorationFeedback(
+                        header=self.header(), target_id=current.target_id, map_revision=current.map_revision, state=state,
+                    ))
+                    last_feedback = scope, now
+            return False
+
+        self.wait(lambda: acknowledge(ExplorationFeedback.STARTED), "explorer did not acknowledge active navigation")
+
+        def arrival():
+            verify_motion_allowed()
+            pose = self.data["odometry"].pose.pose
+            position = xyz(pose.position)
+            error = self.yaw(pose.orientation) - target_yaw
+            return (self.mode(OFFBOARD) and dist(initial, position) >= 0.6 * goal_distance
+                    and dist(position, target) <= 0.10 and abs(atan2(sin(error), cos(error))) <= 0.20)
+
+        self.wait(arrival, "PX4 did not move to the selected observation pose and heading", timeout=45)
+        moved = dist(initial, xyz(self.data["odometry"].pose.pose.position))
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        self.wait(lambda: acknowledge(ExplorationFeedback.REACHED), "explorer did not acknowledge measured arrival")
+        print(f"PASS: live map selected a frontier, PX4 moved {moved:.3f} m and the explorer recorded arrival", flush=True)
+        paused = self.call(self.pause_exploration, Trigger.Request())
+        assert paused.success, paused.message
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack),
+                  "withdrawing the exploration goal did not cause confirmed Hold")
+        print("PASS: pausing exploration led to acknowledged PX4 Hold", flush=True)
+
+
 class LiveEnvelopeFixture(FollowFixture):
     SECTORS = (("front", "rear"), ("left", "right"), ("above", "below"))
 
@@ -864,9 +1038,10 @@ def verify(fixture, offboard_pid, check):
     fixture.command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, param1=1.0)
     no_target = dict.fromkeys(("param4", "param5", "param6", "param7"), float("nan"))
     fixture.command(VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF, **no_target)
+    min_altitude = 2.3 if check == "live-explore" else 1.7
     fixture.wait(lambda: fixture.mode(HOLD) and fixture.stationary()
-                 and 1.7 < fixture.data["odometry"].pose.pose.position.z < 4.0,
-                 "SITL takeoff did not settle in Hold", timeout=90 if check == "live-envelope" else 45)
+                 and min_altitude < fixture.data["odometry"].pose.pose.position.z < 4.0,
+                 "SITL takeoff did not settle in Hold", timeout=90 if check.startswith("live-") else 45)
     battery = fixture.wait(lambda: fixture.data.get("battery"), "normalized battery telemetry is unavailable")
     assert battery.present and 0 <= battery.percentage <= 1, battery
     print(f"PASS: battery telemetry {battery.percentage:.0%}", flush=True)
@@ -890,6 +1065,18 @@ def verify(fixture, offboard_pid, check):
         fixture.handoff()
     elif check == "live-envelope":
         fixture.check_live_envelope()
+    elif check == "live-explore":
+        try:
+            fixture.explore()
+        except RuntimeError:
+            if fixture.inhibited_at is not None:
+                fixture.wait(lambda: fixture.mode(HOLD), "PX4 did not return to Hold after inhibition")
+            if fixture.mode(HOLD):
+                fixture.land(timeout=120, **no_target)
+                print("LIVE_EXPLORE: landed and disarmed after withholding motion", flush=True)
+            raise
+    elif check == "priming-map":
+        fixture.revalidate_during_priming()
     elif check == "pending-map":
         fixture.interrupt_handoff()
     elif check.startswith("planner-"):
@@ -902,14 +1089,15 @@ def verify(fixture, offboard_pid, check):
                      "PX4 did not exit Offboard when the external control stream stopped")
         print(f"PASS: PX4 exited Offboard autonomously after control-link loss (mode {fixture.data['px4'].nav_state})", flush=True)
 
-    fixture.land(timeout=120 if check == "live-envelope" else 60, **no_target)
+    fixture.land(timeout=120 if check.startswith("live-") else 60, **no_target)
     print("PASS: PX4 landed and disarmed", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
-                                          "planner-revalidate", "pending-map", "live-envelope"])
+                                          "planner-revalidate", "pending-map", "priming-map", "live-envelope",
+                                          "live-explore"])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
@@ -921,7 +1109,7 @@ def main():
             gcs.bind(("127.0.0.1", 14550))
             fixture = {"follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
-                       "live-envelope": LiveEnvelopeFixture}.get(
+                       "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture}.get(
                 args.check, Fixture,
             )
             verify(fixture(node, gcs), args.offboard_pid, args.check)

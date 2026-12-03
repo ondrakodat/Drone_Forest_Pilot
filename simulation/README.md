@@ -467,6 +467,40 @@ incumbent lease. The fixture then releases the old result and submits a
 replacement on the new revision. It checks that the obsolete proposal is
 never granted permission or used by the adapter.
 
+Run `priming-map` in a fresh `open` instance to change the map revision
+after the adapter accepts an Offboard start request. The test requires an
+independently renewed permission while PX4 is still in Hold, verifies that
+no trajectory setpoints were emitted in Hold, then checks movement,
+revocation, landing and disarm.
+
+## Exercise a live exploration leg
+
+Run the warehouse probe in a fresh isolated Compose instance with normal
+Offboard disabled. The probe starts its own explorer, planner, independent
+clearance server, safety supervisor and adapter. The live occupancy map
+comes from the warehouse depth camera and upper panoramic LiDAR.
+
+```bash
+FOREST_SCENARIO=warehouse FORESTPILOT_MAPPING_LIDAR=1 FORESTPILOT_LIDAR_SCAN=panoramic-upper \
+  FORESTPILOT_MAPPING_PERIOD_SEC=0.63 FORESTPILOT_SITL_SENSOR_ONLY=1 FORESTPILOT_SITL_COMPACT_RGB=1 \
+  docker compose -f simulation/compose.yaml up -d
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh live-explore
+docker compose -f simulation/compose.yaml down
+```
+
+The sensor-only option leaves the live inputs and map running while the probe
+starts its navigation graph in a separate namespace. The compact RGB profile
+retains the depth and LiDAR geometry and lowers RGB from 1920 × 1080 to
+640 × 360. The probe looks for a reachable observation pose within 0.60 m of
+travel, an exact permission across two live map revisions and measured
+progress to the position and heading. The probe submits mission feedback from
+PX4 mode and odometry, and requests a mission pause after arrival. This run
+uses the standard 200 ms permission lease and 1 s map freshness limit. The
+fixture gives the timed candidate a separate 30 s age cap to accommodate
+slower headless simulation. The candidate's own execution window still
+bounds its permission.
+[Recorded behavior](../docs/development-environment.md#live-exploration-in-px4-sitl)
+
 ## Measure the live follow envelope
 
 Use `live-envelope` in a fresh `open` or `warehouse` Compose instance with
