@@ -1,4 +1,6 @@
 from struct import pack
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -6,7 +8,7 @@ from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import Header
 
 from forestpilot_sensors.camera import (
-    DEPTH_FORMATS, check_calibration, check_image, depth_meters, depth_xyz, rgb_image,
+    DEPTH_FORMATS, CameraProcessor, check_calibration, check_image, depth_meters, depth_xyz, rgb_image,
 )
 
 
@@ -54,3 +56,52 @@ def test_depth_projection_requires_matching_rectified_intrinsics():
     info.height = 9
     with pytest.raises(ValueError, match="dimensions differ"):
         check_calibration(info, image)
+
+
+def test_rgb_normalizes_the_next_valid_frame_when_an_image_subscriber_matches():
+    rgb = Mock()
+    rgb.get_subscription_count.side_effect = [0, 1]
+    observe = Mock(side_effect=lambda stamp, error, publish: publish())
+    processor = SimpleNamespace(
+        rgb_frame="rgb", rgb_optical_frame="optical", rgb=rgb, rgb_status=observe,
+    )
+    image = Image(
+        header=Header(frame_id="rgb"), width=1, height=1, encoding="bgr8",
+        step=3, data=bytes([1, 2, 3]),
+    )
+    CameraProcessor.receive_rgb(processor, image)
+    rgb.publish.assert_not_called()
+    assert image.encoding == "bgr8"
+
+    CameraProcessor.receive_rgb(processor, image)
+    rgb.publish.assert_called_once()
+    assert observe.call_count == 2
+    assert all(call.args[1] == "" for call in observe.call_args_list)
+    assert rgb.publish.call_args.args[0].header.frame_id == "optical"
+    assert list(rgb.publish.call_args.args[0].data) == [3, 2, 1]
+
+
+def test_depth_points_and_calibration_are_identical_with_and_without_an_image_subscriber():
+    depth = Mock()
+    depth.get_subscription_count.side_effect = [0, 1]
+    observe = Mock(side_effect=lambda stamp, error, publish: publish())
+    processor = SimpleNamespace(
+        depth_optical_frame="optical", minimum=0.2, maximum=5.0, stride=1,
+        depth=depth, calibration=Mock(), cloud=Mock(), depth_status=observe,
+    )
+    image = Image(width=2, height=1, encoding="16UC1", step=4, data=pack("<2H", 1500, 0))
+    info = CameraInfo(width=2, height=1, p=[2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0])
+    CameraProcessor.receive_depth(processor, image, info)
+    depth.publish.assert_not_called()
+    processor.cloud.publish.assert_called_once()
+    processor.calibration.publish.assert_called_once()
+
+    CameraProcessor.receive_depth(processor, image, info)
+    depth.publish.assert_called_once()
+    assert observe.call_count == 2
+    assert all(call.args[1] == "" for call in observe.call_args_list)
+    assert processor.cloud.publish.call_args_list[0] == processor.cloud.publish.call_args_list[1]
+    assert processor.calibration.publish.call_count == 2
+    output = depth.publish.call_args.args[0]
+    assert output.encoding == "32FC1"
+    np.testing.assert_equal(np.frombuffer(output.data, dtype="<f4"), [1.5, np.nan])

@@ -134,7 +134,12 @@ class CameraProcessor(InputRelay):
         except ValueError as error:
             self.rgb_status(image.header.stamp, str(error))
             return
-        self.rgb_status(image.header.stamp, "", lambda: self.rgb.publish(rgb_image(image, self.rgb_optical_frame)))
+
+        def publish():
+            if self.rgb.get_subscription_count():
+                self.rgb.publish(rgb_image(image, self.rgb_optical_frame))
+
+        self.rgb_status(image.header.stamp, "", publish)
 
     def match_depth(self, pending, counterparts, message):
         try:
@@ -171,10 +176,11 @@ class CameraProcessor(InputRelay):
 
         def publish():
             header = Header(stamp=image.header.stamp, frame_id=self.depth_optical_frame)
-            self.depth.publish(Image(
-                header=header, height=image.height, width=image.width, encoding="32FC1",
-                is_bigendian=0, step=image.width * 4, data=depth.tobytes(),
-            ))
+            if self.depth.get_subscription_count():
+                self.depth.publish(Image(
+                    header=header, height=image.height, width=image.width, encoding="32FC1",
+                    is_bigendian=0, step=image.width * 4, data=depth.tobytes(),
+                ))
             info.header = header
             self.calibration.publish(info)
             points = depth_xyz(depth, intrinsics, self.stride)
