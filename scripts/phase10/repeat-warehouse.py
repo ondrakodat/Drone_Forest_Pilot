@@ -13,12 +13,36 @@ from prepared_course import COURSE_CHECKS, FOREST_CHECKS, SPATIAL_CHECKS, TRACED
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def run_check(compose, check, directory, environment):
+def read_resources(compose, environment):
+    result = subprocess.run(
+        [*compose, "exec", "-T", "ros", "cat", "/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/memory.max",
+         "/sys/fs/cgroup/memory.swap.max", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/cpu.stat",
+         "/sys/fs/cgroup/memory.events"],
+        cwd=ROOT, env=environment, capture_output=True, text=True, timeout=15, check=True,
+    )
+    cpu_max, memory_max, swap_max, memory_peak, *counters = result.stdout.splitlines()
+    quota, period = cpu_max.split()
+    counters = dict(line.split() for line in counters)
+    return {
+        "cpu_limit": None if quota == "max" else int(quota) / int(period),
+        "memory_limit_mib": None if memory_max == "max" else int(memory_max) / 2**20,
+        "swap_limit_mib": None if swap_max == "max" else int(swap_max) / 2**20,
+        "memory_peak_mib": round(int(memory_peak) / 2**20, 1),
+        "cpu_usage_sec": round(int(counters["usage_usec"]) / 1e6, 3),
+        "cpu_periods": int(counters["nr_periods"]),
+        "cpu_throttled_periods": int(counters["nr_throttled"]),
+        "oom_kills": int(counters["oom_kill"]),
+    }
+
+
+def run_check(compose, check, directory, environment, *, profile_resources=False):
     directory.mkdir()
     started = monotonic()
     phase = "startup"
     status = 1
     cleanup_status = 0
+    resources = None
+    resource_error = None
     with (directory / "check.log").open("w", encoding="utf-8") as log:
         try:
             status = subprocess.run(
@@ -38,6 +62,15 @@ def run_check(compose, check, directory, environment):
         finally:
             with (directory / "services.log").open("w", encoding="utf-8") as service_log:
                 try:
+                    if profile_resources and phase == "flight":
+                        try:
+                            resources = read_resources(compose, environment)
+                        except (subprocess.SubprocessError, ValueError, KeyError) as error:
+                            stderr = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+                            resource_error = (stderr or str(error)).strip()
+                            if status == 0:
+                                phase, status = "resources", 1
+                                log.write(f"Resource counters unavailable: {resource_error}\n")
                     subprocess.run([*compose, "logs", "--tail", "80"], cwd=ROOT, env=environment,
                                    stdout=service_log, stderr=subprocess.STDOUT, timeout=20)
                 except subprocess.TimeoutExpired:
@@ -57,6 +90,10 @@ def run_check(compose, check, directory, environment):
     result = {"phase": phase, "exit_code": status, "elapsed_sec": round(monotonic() - started, 2), "detail": ""}
     if cleanup_status:
         result["cleanup_exit_code"] = cleanup_status
+    if resources is not None:
+        result["ros_resources"] = resources
+    if resource_error is not None:
+        result["ros_resource_error"] = resource_error
     lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
     if status:
         detail_lines = ((directory / "services.log").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -64,11 +101,13 @@ def run_check(compose, check, directory, environment):
         last_line = next((line.strip() for line in reversed(detail_lines) if line.strip()), "")
         result["detail"] = next((line for line in reversed(lines)
                                  if line.startswith(("RuntimeError:", "AssertionError:"))), last_line)
-    if check == "live-obstacle":
-        prefix = "OBSTACLE_TIMING: "
+    timing_output = {"live-obstacle": ("OBSTACLE_TIMING: ", "obstacle_timing"),
+                     "live-explore": ("LIVE_EXPLORE_TIMING: ", "exploration_timing")}
+    if check in timing_output:
+        prefix, name = timing_output[check]
         for line in lines:
             if line.startswith(prefix):
-                result["obstacle_timing"] = json.loads(line.removeprefix(prefix))
+                result[name] = json.loads(line.removeprefix(prefix))
     if check in TRACED_CHECKS:
         prefix = "COURSE_CHAIN: "
         for line in lines:
@@ -91,15 +130,28 @@ def main():
                         default="live-explore")
     parser.add_argument("--image", default="forestpilot-phase2:local", help="already built local ROS image")
     parser.add_argument("--mapping-period", type=float, default=0.63, help="occupancy publication period in seconds")
+    parser.add_argument("--ros-cpus", type=float, help="CPU quota for the ROS service in logical-core equivalents")
+    parser.add_argument("--ros-memory-mib", type=int, help="ROS service memory limit in MiB, with swap disabled")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
     if not isfinite(args.mapping_period) or args.mapping_period <= 0:
         parser.error("--mapping-period must be finite and positive")
+    if args.ros_cpus is not None and (not isfinite(args.ros_cpus) or args.ros_cpus <= 0):
+        parser.error("--ros-cpus must be finite and positive")
+    if args.ros_memory_mib is not None and args.ros_memory_mib <= 0:
+        parser.error("--ros-memory-mib must be positive")
     output = args.output.resolve()
     output.mkdir(parents=True)
     override = output / "compose.json"
-    override.write_text(json.dumps({"services": {"ros": {"image": args.image}}}), encoding="utf-8")
+    ros = {"image": args.image}
+    if args.ros_cpus is not None:
+        ros["cpus"] = args.ros_cpus
+    if args.ros_memory_mib is not None:
+        memory = f"{args.ros_memory_mib}m"
+        ros.update(mem_limit=memory, memswap_limit=memory)
+    profile_resources = args.ros_cpus is not None or args.ros_memory_mib is not None
+    override.write_text(json.dumps({"services": {"ros": ros}}), encoding="utf-8")
     compose = ["docker", "compose", "-f", str(ROOT / "simulation/compose.yaml"), "-f", str(override),
                "-p", f"forestpilot-warehouse-{os.getpid()}"]
     suites = {"course": SPATIAL_CHECKS, "forest": FOREST_CHECKS}
@@ -126,7 +178,8 @@ def main():
             check = checks[(index - 1) % len(checks)]
             if prepared:
                 environment["FOREST_SCENARIO"] = scenario_for(check)
-            result = run_check(compose, check, output / f"run-{index:02}", environment)
+            result = run_check(compose, check, output / f"run-{index:02}", environment,
+                               profile_resources=profile_resources)
             passed += result["exit_code"] == 0
             summary.write(json.dumps({
                 "run": index, "check": check, "image": args.image,

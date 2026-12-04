@@ -11,7 +11,7 @@ same mapping and navigation core.
 [Live map](#live-map-from-px4-sitl) · [Prepared flight course](#prepared-flight-course) ·
 [Prepared forest routes](#prepared-forest-routes) ·
 [Onboard camera](#onboard-camera-replay) ·
-[Test results](#verified-test-results) ·
+[Test results](#verified-test-results) · [Compute budget](#onboard-compute-budget) ·
 [Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Roadmap](#roadmap)
 
@@ -120,6 +120,38 @@ and ended with landing and disarm.
 [Obstacle timing by map period](docs/development-environment.md#obstacle-response-by-map-publication-period) ·
 [Native decoding measurements](docs/development-environment.md#native-occupancy-decoding) ·
 [Repeat the warehouse tests](simulation/README.md#repeat-warehouse-checks)
+
+## Onboard compute budget
+
+**Lowest tested passing profile: 2 logical-core equivalents and 1 GiB of
+RAM for the ROS service.** All three repetitions passed. Peak memory was
+801.6–803.0 MiB with zero out-of-memory kills. The CPU quota throttled the
+service in 98.1–98.8% of its scheduling periods, so this profile leaves
+little CPU headroom even at half real-time speed.
+
+The warehouse exploration probe exercises live 3D mapping from 320 × 240
+depth and upper panoramic LiDAR, frontier selection, trajectory planning,
+clearance, and PX4 Offboard. A pass requires measured arrival, confirmed
+Hold, landing, and disarm. The simulation targets half real-time speed and
+publishes the map every 0.63 simulated seconds.
+
+| ROS CPU quota | ROS memory cap | Flights passed | Peak ROS memory | Observed outcome |
+| ---: | ---: | ---: | ---: | --- |
+| 1.0 | 768 MiB | 0 / 1 | — | Docker recorded an out-of-memory kill. |
+| 1.0 | 1,024 MiB | 0 / 1 | 802.8 MiB | Map or localization freshness expired during frontier search. |
+| 1.5 | 1,024 MiB | 0 / 1 | 804.3 MiB | Offboard started, then motion was inhibited before arrival. |
+| **2.0** | **1,024 MiB** | **3 / 3** | **801.6–803.0 MiB** | Exploration to confirmed Hold took 17.66–27.50 s wall time at 0.499–0.501×. All flights landed and disarmed. |
+| 2.0 | 2,048 MiB | 1 / 1 | 895.7 MiB | Arrival and landing confirmed. Exploration to Hold took 20.68 s wall time at 0.50×. |
+
+The measurements use the `f326926` navigation code and Docker cgroup v2
+on an AMD Ryzen 5 7535HS (x86-64). The CPU column is a time quota expressed
+in logical-core equivalents. The memory cap covers the ROS container,
+including its bridges and test probe, with swap disabled. Gazebo and PX4
+SITL run in a separate container. The probe uses Gazebo odometry and the
+depth/LiDAR profile. ARM performance, full-rate sensor processing, onboard
+localization and camera-based detection still require separate measurements.
+
+[Repeat the resource-limited test](simulation/README.md#profile-the-ros-service-under-resource-limits)
 
 ## Quick start
 

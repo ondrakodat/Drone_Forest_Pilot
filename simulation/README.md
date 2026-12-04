@@ -535,6 +535,20 @@ the command exits nonzero if any run failed. Use `--image` to select an already
 built ROS image and `--mapping-period` to vary the map publication period in
 seconds. Choose a new output directory for each series.
 
+### Profile the ROS service under resource limits
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/warehouse-ros-budget --check live-explore --runs 3 --ros-cpus 2 --ros-memory-mib 1024
+```
+
+Use a Docker Linux engine with cgroup v2. `--ros-cpus` sets a CPU time quota
+in logical-core equivalents. `--ros-memory-mib` sets a memory limit and
+disables swap for the ROS service. Gazebo and PX4 SITL remain in their own
+service. When either limit is set, `summary.jsonl` includes the effective
+limits, peak cgroup memory, total CPU seconds, CPU quota throttling periods
+and out-of-memory kills. The live exploration check also reports wall time
+and the observed simulation rate from exploration start to confirmed Hold.
+
 ## Fly the prepared test course
 
 Build the ROS image and pull the PX4 SITL image as described above, then
