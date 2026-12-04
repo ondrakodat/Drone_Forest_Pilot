@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 100 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning and exploration. |
+| ROS 2 Jazzy workspace | 12 packages checked and 105 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning, exploration and safety supervision. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -365,6 +365,28 @@ in Hold with a vehicle-link fault. In the other, the supervisor stopped
 motion after 0.066 m because the depth health report failed its freshness
 check. The planner withdrew the same trajectory 477 ms after the adapter
 had already stopped it. All three runs landed and disarmed.
+
+#### Safety supervisor report timing
+
+A controlled depth-health report 20 ms ahead of the supervisor's ROS
+clock reproduced the same rejection message as the warehouse stop.
+During navigation enforcement, the supervisor queues healthy reports up
+to 50 ms ahead and checks them when ROS time catches up. The preceding
+report keeps its original ROS and receipt deadlines. An unhealthy, stale,
+or far-future report still withholds permission, and a clock reset
+discards the queued reports. The supervisor distinguishes a report
+timestamp ahead of ROS time, a stale timestamp, and a receipt timeout.
+
+All 105 ROS regression tests passed, including the controlled reproduction,
+the original permission deadlines, invalid reports, and clock reset.
+
+With the same two-core, 1 GiB, 20 ms period, half-speed warehouse profile,
+one of three runs reached its observation pose, confirmed Hold, and
+landed. Peak ROS memory was 801.9–806.4 MiB. Both unsuccessful runs
+recorded an exploration pause for a localization pose ahead of ROS time,
+and in both runs the adapter returned PX4 to Hold. One landed and
+disarmed. PX4 acknowledged the other landing command. The probe timed
+out after 120 seconds while waiting for landing and disarm.
 
 ## Quick start
 

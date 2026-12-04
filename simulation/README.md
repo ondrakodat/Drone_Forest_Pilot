@@ -610,6 +610,11 @@ The detail distinguishes occupancy, pose, and localization health, and
 reports whether an input expired in ROS time or exceeded the local receipt
 timeout.
 
+The supervisor's permission denial distinguishes a health report
+timestamp ahead of ROS time, expiration on the ROS clock, and a local
+receipt timeout. In `offboard-inhibitions.jsonl`, compare
+`permission_detail` with the planner's later withdrawal reason.
+
 Use `--ros-cpu-period-us 20000` with `--ros-cpus` to repeat the run with
 a 20 ms Linux quota period. The runner sets the quota to preserve the same
 average CPU budget and records the effective period in `summary.jsonl`.

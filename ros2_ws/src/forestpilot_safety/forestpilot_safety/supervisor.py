@@ -12,30 +12,45 @@ from forestpilot_interfaces.msg import InputStatus, SafetyEvent, SafetyStatus
 from forestpilot_safety.navigation import NavigationGuard
 
 
+FUTURE_STAMP_WINDOW_NS = 50_000_000
+
+
 @dataclass(frozen=True)
 class Report:
     status: InputStatus
     received: int
 
 
+def input_fault(name, report, ros_now, steady_now, report_timeout, sample_timeout, *, check_stamp):
+    if report is None:
+        return "health report missing"
+    if steady_now - report.received > report_timeout:
+        return "health report receipt timed out"
+    status = report.status
+    if status.input_name != name or status.state != InputStatus.VALID:
+        return status.detail or "input reported unhealthy"
+    if check_stamp:
+        report_stamp = stamp_ns(status.header.stamp)
+        if report_stamp <= 0:
+            return "health report timestamp is missing"
+        if report_stamp > ros_now:
+            return "health report timestamp is ahead of the ROS clock"
+        if ros_now - report_stamp > report_timeout:
+            return "health report expired on the ROS clock"
+    sample_stamp = stamp_ns(status.last_valid_stamp)
+    sample_age = ros_now - sample_stamp
+    if sample_stamp <= 0 or not -FUTURE_STAMP_WINDOW_NS <= sample_age <= sample_timeout:
+        return "acquisition stamp missing or outside freshness window"
+    return ""
+
+
 def input_faults(required, reports, ros_now, steady_now, report_timeout, sample_timeout, *, check_stamp=False):
     faults = {}
     for name in required:
-        report = reports.get(name)
-        if report is None or steady_now - report.received > report_timeout:
-            faults[name] = "health report missing or expired"
-            continue
-
-        status = report.status
-        report_stamp = stamp_ns(status.header.stamp)
-        sample_stamp = stamp_ns(status.last_valid_stamp)
-        sample_age = ros_now - sample_stamp
-        if status.input_name != name or status.state != InputStatus.VALID:
-            faults[name] = status.detail or "input reported unhealthy"
-        elif check_stamp and not (0 < report_stamp <= ros_now <= report_stamp + report_timeout):
-            faults[name] = "health report stamp missing or outside freshness window"
-        elif sample_stamp <= 0 or not -50_000_000 <= sample_age <= sample_timeout:
-            faults[name] = "acquisition stamp missing or outside freshness window"
+        detail = input_fault(name, reports.get(name), ros_now, steady_now, report_timeout, sample_timeout,
+                             check_stamp=check_stamp)
+        if detail:
+            faults[name] = detail
     return faults
 
 
@@ -56,6 +71,7 @@ class SafetySupervisor(Node):
         self.sample_timeout = round(seconds_parameter(self, "sample_timeout_sec", 0.5) * SECOND_NS)
         period = seconds_parameter(self, "report_period_sec", 0.1)
         self.reports = {}
+        self.pending_reports = {}
         self.last_faults = None
         self.last_state = SafetyStatus.UNKNOWN
         self.last_ros_now = 0
@@ -76,9 +92,27 @@ class SafetySupervisor(Node):
 
     def receiver(self, name):
         def receive(msg):
-            self.reports[name] = Report(msg, self.steady.now().nanoseconds)
+            received = self.steady.now().nanoseconds
+            report = Report(msg, received)
+            if self.guard is not None:
+                now = self.get_clock().now().nanoseconds
+                self.activate_report(name, now)
+                stamp = stamp_ns(msg.header.stamp)
+                if 0 < stamp - now <= FUTURE_STAMP_WINDOW_NS and not input_fault(
+                    name, report, now, received, self.report_timeout, self.sample_timeout, check_stamp=False,
+                ):
+                    self.pending_reports[name] = stamp, report
+                    return
+                self.pending_reports.pop(name, None)
+            self.reports[name] = report
 
         return receive
+
+    def activate_report(self, name, now):
+        pending = self.pending_reports.get(name)
+        if pending is not None and pending[0] <= now:
+            self.reports[name] = pending[1]
+            del self.pending_reports[name]
 
     def check(self):
         now = self.get_clock().now()
@@ -86,9 +120,12 @@ class SafetySupervisor(Node):
         if self.clock_reset_pending or now.nanoseconds < self.last_ros_now:
             self.clock_reset_pending = False
             self.reports.clear()
+            self.pending_reports.clear()
             if self.guard is not None:
                 self.guard.reset_epoch()
         self.last_ros_now = now.nanoseconds
+        for name in tuple(self.pending_reports):
+            self.activate_report(name, now.nanoseconds)
         faults = input_faults(
             self.required, self.reports, now.nanoseconds, steady_now,
             self.report_timeout, self.sample_timeout, check_stamp=self.guard is not None,
