@@ -15,11 +15,14 @@ permission when an input, report or matching independent clearance expires.
   default. Also check fresh odometry, occupied/free map evidence, planner
   state, normalized vehicle mode and link status. Use the same ROS clock for
   simulated producers and enforce receipt deadlines on a monotonic clock.
-- Validate the candidate's geometry, identity, timestamp sequence, motion
-  limits and start against the current pose and velocity. Check the current
-  stopping envelope and candidate sweep with localization uncertainty
-  included. Require the separate clearance service to confirm the same
-  candidate ID and map revision.
+- Validate geometry, identity, timestamps and motion limits. Match a new
+  candidate's start to the measured pose and velocity. In confirmed
+  Offboard with a live lease for the exact candidate and map revision,
+  compare odometry with the time-matched setpoint using the same error
+  limits. Check the stopping envelope, the connection to the reference
+  point and the candidate sweep with localization uncertainty included.
+  Require the separate clearance service to confirm the candidate ID and
+  map revision.
 - Publish `NavigationPermission` on `safety/navigation_permission` each
   cycle. A positive lease applies only to the named candidate and revision.
   Its expiry cannot exceed the configured lease, source deadlines,

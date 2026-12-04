@@ -293,7 +293,7 @@ class NavigationGuard:
         padding = vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
         return position, orientation, velocity, padding
 
-    def verify_trajectory(self, candidate, snapshot, planner, odometry, now):
+    def verify_trajectory(self, candidate, snapshot, planner, odometry, now, *, executing=False):
         if len(candidate.points) > self.limits.max_path_points:
             return "candidate exceeds the permitted sample count"
         reason = validate_candidate(candidate, self.frame, snapshot.revision, now)
@@ -310,10 +310,16 @@ class NavigationGuard:
         if reason:
             return reason
         start, orientation, velocity, padding = odometry
-        first = candidate.points[0]
-        if (dist(start, xyz(first.pose.position)) > self.start_error
-                or dist(velocity, xyz(first.linear_velocity)) > self.velocity_error):
-            return "candidate start does not match the current localization and velocity"
+        if executing:
+            reference = setpoint_at(candidate, now)
+            if (reference is None or dist(start, reference[0]) > self.start_error
+                    or dist(velocity, reference[1]) > self.velocity_error):
+                return "executing trajectory does not match the current localization and velocity"
+        else:
+            first = candidate.points[0]
+            if (dist(start, xyz(first.pose.position)) > self.start_error
+                    or dist(velocity, xyz(first.linear_velocity)) > self.velocity_error):
+                return "candidate start does not match the current localization and velocity"
         try:
             stop = brake(start, orientation, velocity, self.limits)[-1].position
         except ValueError as error:
@@ -321,6 +327,10 @@ class NavigationGuard:
         stopping = swept_clearance(snapshot, (start, stop), padding, self.max_checks)
         if stopping.code != CLEAR:
             return f"stopping envelope rejected: {stopping.detail}"
+        if executing:
+            tracking = swept_clearance(snapshot, (start, reference[0]), padding, self.max_checks)
+            if tracking.code != CLEAR:
+                return f"tracking envelope rejected: {tracking.detail}"
         positions = [xyz(point.pose.position) for point in candidate.points]
         length = sum(dist(a, b) for a, b in zip(positions, positions[1:]))
         if not isfinite(length) or length > self.limits.horizon_m + 1e-8:
@@ -407,7 +417,7 @@ class NavigationGuard:
     def newer_grant_stamp(self, now):
         return self.last_grant is None or now > stamp_ns(self.last_grant.value.header.stamp)
 
-    def revalidate_map(self, candidate, snapshot, planner, odometry, now, steady_now):
+    def revalidate_map(self, candidate, snapshot, planner, odometry, now, steady_now, *, executing=False):
         if not self.current_grant(candidate, now, steady_now):
             return candidate, None, "map revalidation exceeded the previous lease"
         if self.map_candidate is None or self.map_candidate.map_revision != snapshot.revision:
@@ -418,7 +428,7 @@ class NavigationGuard:
         revised = self.map_candidate
         planner = deepcopy(planner)
         planner.map_revision = snapshot.revision
-        reason = self.verify_trajectory(revised, snapshot, planner, odometry, now)
+        reason = self.verify_trajectory(revised, snapshot, planner, odometry, now, executing=executing)
         if reason:
             return candidate, None, reason
         proof, detail = self.independent_proof(revised, now, steady_now, self.map_window)
@@ -481,17 +491,21 @@ class NavigationGuard:
             candidate = self.bound_candidate or self.candidate.value
             if "map" not in faults and "planner" not in faults and odometry is not None:
                 snapshot = self.map.value
+                executing = (vehicle is not None and vehicle.mode == VehicleState.MODE_OFFBOARD
+                             and self.current_grant(candidate, now, steady_now))
                 if (self.allow_map_revalidation and not faults and not emergency and vehicle.mode in AUTONOMY_MODES
                         and self.machine.state == SafetyStatus.NORMAL
                         and candidate.map_revision < snapshot.revision and planner.trajectory_id == candidate.trajectory_id
                         and self.candidate.value.map_revision <= planner.map_revision <= candidate.map_revision):
-                    candidate, proof, reason = self.revalidate_map(candidate, snapshot, planner, odometry, now, steady_now)
+                    candidate, proof, reason = self.revalidate_map(
+                        candidate, snapshot, planner, odometry, now, steady_now, executing=executing,
+                    )
                 else:
                     if (self.bound_candidate is not None and planner.trajectory_id == candidate.trajectory_id
                             and self.candidate.value.map_revision <= planner.map_revision < candidate.map_revision):
                         planner = deepcopy(planner)
                         planner.map_revision = candidate.map_revision
-                    reason = self.verify_trajectory(candidate, snapshot, planner, odometry, now)
+                    reason = self.verify_trajectory(candidate, snapshot, planner, odometry, now, executing=executing)
                 if reason:
                     faults["trajectory"] = reason
         if not faults and self.map_candidate is None:
@@ -547,14 +561,13 @@ class NavigationGuard:
             if expires <= now:
                 denial = "candidate or clearance has reached its deadline"
                 expires = 0
-            elif self.allow_map_revalidation and not self.newer_grant_stamp(now):
+            elif not self.newer_grant_stamp(now):
                 return
         permission = NavigationPermission(
             header=safety.header, trajectory_id=identity, map_revision=revision, granted=not denial,
             expires_at=Time(nanoseconds=expires).to_msg(), detail=denial,
         )
-        if self.allow_map_revalidation:
-            self.last_grant = Received(permission, steady_now) if permission.granted else None
+        self.last_grant = Received(permission, steady_now) if permission.granted else None
         self.permission.publish(permission)
         self.publish_response(safety, vehicle, active, steady_now)
 

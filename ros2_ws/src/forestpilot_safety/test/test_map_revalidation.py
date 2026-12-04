@@ -63,7 +63,7 @@ def test_stalled_clock_cannot_renew_or_rebind_an_existing_lease():
     guard.map_candidate = revised
     guard.bound_candidate = None
     guard.map_window = ClearanceWindow()
-    guard.verify_trajectory = lambda *_: ""
+    guard.verify_trajectory = lambda *_, **__: ""
     proof.map_revision = 18
     guard.independent_proof = lambda *_: (proof, "")
     snapshot = SimpleNamespace(revision=18)
