@@ -13,7 +13,7 @@ same mapping and navigation core.
 [Onboard camera](#onboard-camera-replay) ·
 [Test results](#verified-test-results) · [Compute budget](#onboard-compute-budget) ·
 [Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
-[Architecture](#architecture) · [Roadmap](#roadmap)
+[Architecture](#architecture) · [Development status](#development-status)
 
 ## Live map from PX4 SITL
 
@@ -123,8 +123,8 @@ and ended with landing and disarm.
 
 ## Onboard compute budget
 
-**Lowest tested passing profile: 2 logical-core equivalents and 1 GiB of
-RAM for the ROS service.** All three repetitions passed. Peak memory was
+**Lowest tested passing profile at 0.5×: 2 logical-core equivalents and
+1 GiB of RAM for the ROS service.** All three repetitions passed. Peak memory was
 801.6–803.0 MiB with zero out-of-memory kills. The CPU quota throttled the
 service in 98.1–98.8% of its scheduling periods, so this profile leaves
 little CPU headroom even at half real-time speed.
@@ -132,8 +132,8 @@ little CPU headroom even at half real-time speed.
 The warehouse exploration probe exercises live 3D mapping from 320 × 240
 depth and upper panoramic LiDAR, frontier selection, trajectory planning,
 clearance, and PX4 Offboard. A pass requires measured arrival, confirmed
-Hold, landing, and disarm. The simulation targets half real-time speed and
-publishes the map every 0.63 simulated seconds.
+Hold, landing, and disarm. The baseline uses a target of half real-time speed
+and publishes the map every 0.63 simulated seconds.
 
 | ROS CPU quota | ROS memory cap | Flights passed | Peak ROS memory | Observed outcome |
 | ---: | ---: | ---: | ---: | --- |
@@ -142,6 +142,23 @@ publishes the map every 0.63 simulated seconds.
 | 1.5 | 1,024 MiB | 0 / 1 | 804.3 MiB | Offboard started, then motion was inhibited before arrival. |
 | **2.0** | **1,024 MiB** | **3 / 3** | **801.6–803.0 MiB** | Exploration to confirmed Hold took 17.66–27.50 s wall time at 0.499–0.501×. All flights landed and disarmed. |
 | 2.0 | 2,048 MiB | 1 / 1 | 895.7 MiB | Arrival and landing confirmed. Exploration to Hold took 20.68 s wall time at 0.50×. |
+
+### Exploration with a 1.0× simulation target
+
+This comparison keeps the baseline sensor settings and map period, with
+2 GiB RAM allocated to ROS. The observed rate covers the exploration attempt
+and excludes takeoff and landing. A passing flight can still run below the
+configured real-time target.
+
+| ROS CPU quota | Flights passed | Observed rate | Peak ROS memory | Observed outcome |
+| ---: | ---: | ---: | ---: | --- |
+| 2.0 | 0 / 2 | 0.956–0.974× | 803.4–805.8 MiB | One attempt could not sustain authorization across map revisions. The other stopped before arrival after losing fresh navigation inputs. Both landed and disarmed. |
+| 4.0 | 1 / 2 | 0.888–0.961× | 799.9–803.9 MiB | One flight landed after measured arrival. On the other flight, the supervisor reported a battery telemetry fault and PX4 reached Hold, landed, and disarmed. |
+| 6.0 | 2 / 2 | 0.887× | 802.7–804.5 MiB | Both flights arrived, confirmed Hold, landed, and disarmed. CPU quota throttling occurred in 5.5–6.6% of scheduling periods. |
+
+The two successful six-core runs processed the sensor stream at 0.887×.
+The next sizing check will replay sensor inputs at a fixed wall-clock rate
+with Gazebo rendering disabled.
 
 The measurements use the `f326926` navigation code and Docker cgroup v2
 on an AMD Ryzen 5 7535HS (x86-64). The CPU column is a time quota expressed
@@ -221,15 +238,22 @@ map revision before granting a lease. [Safety architecture](docs/architecture/sa
 - Estimator inputs, transform ownership and the viewer. [Localization decision](docs/decisions/ADR-004-localization-sources.md) · [RViz instructions](simulation/README.md#view-localization-in-rviz2)
 - Source layout, test coverage and hardware criteria. [ROS 2 workspace](ros2_ws/src/README.md) · [Testing strategy](docs/testing/testing-strategy.md) · [Hardware requirements](docs/hardware/hardware-requirements.md)
 
-## Roadmap
+## Development status
 
-The simulation baseline includes frontier selection, timed local trajectories,
-independent navigation supervision and an opt-in PX4 SITL command adapter.
-The follow mode accepts an explicitly selected position track. Onboard
-person and vehicle detection, identity tracking and prediction of dynamic
-obstacles are separate roadmap items.
-[Try the follow mode](simulation/README.md#follow-a-selected-track)
-[Development checklist](TODO.md)
+ForestPilot is a **pre-release simulation prototype**. Phase 10 acceptance
+passed for isolated PX4 SITL. The X500 has followed prepared 3D forest
+routes and completed a short autonomous exploration leg using a live map
+in the warehouse.
+
+| Workstream | Status |
+| --- | --- |
+| Phase 11 · Visualization | RViz pose, occupancy, and frontier views have been exercised. The complete navigation display is still in progress. |
+| Phases 12–13 · Testing and performance | Automated tests and repeatable SITL checks are available. Coverage across environments, timing under load, and the compute budget at sensor rate are still being verified. |
+| Phase 14 · Hardware transition | Bench requirements are documented. ARM profiling, onboard localization, hardware-in-the-loop, and physical flight verification are pending. |
+| Target following | The simulated follower accepts a selected external position track. Onboard person and vehicle detection, identity tracking, and sustained follow using a live map are pending. |
+
+[Development checklist](TODO.md) · [Try the follow mode](simulation/README.md#follow-a-selected-track) ·
+[Hardware verification requirements](docs/hardware/hardware-requirements.md)
 
 ## License
 

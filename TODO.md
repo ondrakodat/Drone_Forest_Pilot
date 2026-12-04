@@ -961,11 +961,11 @@ Save experiment configurations and results so different algorithm versions can b
 
 - [ ] Measure ROS 2 node execution times.
 - [ ] Measure sensor processing latency.
-- [ ] Measure mapping update latency.
-- [ ] Measure planning latency.
-- [ ] Profile CPU usage.
-- [ ] Profile memory usage.
-- [ ] Evaluate C++ optimization for computational bottlenecks.
+- [x] Measure voxel integration and occupancy decoding in recorded warehouse data.
+- [x] Measure planner dispatch and clearance latency on recorded or matched live revisions.
+- [x] Profile CPU quota use and peak memory of the ROS service during live warehouse exploration.
+- [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
+- [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.
 - [ ] Evaluate map resolution trade-offs.
 - [ ] Test performance under dense forest conditions.
@@ -1112,10 +1112,9 @@ Provide:
 
 ## Current development priority
 
-Start with PHASE 0 only.
-
-Do not implement the complete project in one operation.
-
-First inspect the repository, verify the available development environment and prepare the initial architecture documentation.
-
-After PHASE 0, stop and report the results before proceeding to PHASE 1.
+Phase 10 acceptance passed in PX4 SITL. Visualization (Phase 11) and
+system verification (Phase 12) continue alongside compute profiling
+(Phase 13). Before selecting hardware in Phase 14, verify the actual sensor
+rate, end-to-end latency and thermal headroom on an ARM companion. Keep
+the measured test configuration and results in the
+[compute budget](README.md#onboard-compute-budget).

@@ -15,7 +15,8 @@ if [[ ${FORESTPILOT_SITL_COMPACT_RGB:-0} == 1 || $low_load == 1 ]]; then
     models="$XDG_DATA_HOME/models"
     mkdir -p "$models"
     cp -a "$share/models/OakD-Lite" "$models/"
-    python3 - "$models/OakD-Lite/model.sdf" "$world_file" "$low_load" <<'PY'
+    python3 - "$models/OakD-Lite/model.sdf" "$world_file" "$low_load" "${FORESTPILOT_SITL_LOW_LOAD_RATE:-0.5}" <<'PY'
+from math import isfinite
 from pathlib import Path
 import sys
 from xml.etree import ElementTree
@@ -25,12 +26,15 @@ tree = ElementTree.parse(model)
 camera = tree.find(".//link[@name='camera_link']")
 rgb = camera.find("sensor[@name='IMX214']")
 if sys.argv[3] == "1":
+    rate = float(sys.argv[4])
+    if not isfinite(rate) or rate <= 0:
+        raise ValueError("FORESTPILOT_SITL_LOW_LOAD_RATE must be finite and positive")
     camera.remove(rgb)
     depth = camera.find("sensor[@name='StereoOV7251']/camera/image")
     depth.find("width").text = "320"
     depth.find("height").text = "240"
     world = ElementTree.parse(sys.argv[2])
-    world.find("world/physics/real_time_factor").text = "0.5"
+    world.find("world/physics/real_time_factor").text = str(rate)
     world.find("world/light/cast_shadows").text = "false"
     world.write(sys.argv[2], encoding="utf-8", xml_declaration=True)
 else:

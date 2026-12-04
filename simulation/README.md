@@ -539,6 +539,7 @@ seconds. Choose a new output directory for each series.
 
 ```sh
 python scripts/phase10/repeat-warehouse.py logs/warehouse-ros-budget --check live-explore --runs 3 --ros-cpus 2 --ros-memory-mib 1024
+python scripts/phase10/repeat-warehouse.py logs/warehouse-target-1x --check live-explore --runs 2 --ros-cpus 4 --ros-memory-mib 2048 --sim-rate 1.0
 ```
 
 Use a Docker Linux engine with cgroup v2. `--ros-cpus` sets a CPU time quota
@@ -546,8 +547,10 @@ in logical-core equivalents. `--ros-memory-mib` sets a memory limit and
 disables swap for the ROS service. Gazebo and PX4 SITL remain in their own
 service. When either limit is set, `summary.jsonl` includes the effective
 limits, peak cgroup memory, total CPU seconds, CPU quota throttling periods
-and out-of-memory kills. The live exploration check also reports wall time
-and the observed simulation rate from exploration start to confirmed Hold.
+and out-of-memory kills. `--sim-rate` changes Gazebo's target real-time
+factor for `live-explore` while keeping the same sensors and map period.
+The runner records the target and the observed rate during the exploration
+attempt. The observed rate can differ from the target under load.
 
 ## Fly the prepared test course
 

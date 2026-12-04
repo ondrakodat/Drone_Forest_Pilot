@@ -1146,11 +1146,21 @@ class LiveExplorationFixture(Fixture):
         error = current - desired
         return abs(atan2(sin(error), cos(error)))
 
+    def measure_exploration(self):
+        started_sim_ns = stamp_ns(self.header().stamp)
+        started_wall_ns = monotonic_ns()
+        try:
+            self.explore()
+        finally:
+            wall_ns = monotonic_ns() - started_wall_ns
+            sim_ns = stamp_ns(self.header().stamp) - started_sim_ns
+            timing = {"wall_sec": round(wall_ns / SECOND_NS, 3), "sim_sec": round(sim_ns / SECOND_NS, 3),
+                      "real_time_factor": round(sim_ns / wall_ns, 3)}
+            print(f"LIVE_EXPLORE_TIMING: {json.dumps(timing)}", flush=True)
+
     def explore(self, *, block_with_obstacle=False):
         live = self.wait(lambda: self.data.get("live_map"), "live mapper did not publish occupancy")
         assert live.voxel_count, "empty live map"
-        started_sim_ns = stamp_ns(self.header().stamp)
-        started_wall_ns = monotonic_ns()
         started = self.call(self.begin, Trigger.Request())
         assert started.success, started.message
         last_attempt = 0
@@ -1259,11 +1269,6 @@ class LiveExplorationFixture(Fixture):
         assert paused.success, paused.message
         self.wait(lambda: self.confirmed_hold(since_event, since_ack),
                   "withdrawing the exploration goal did not cause confirmed Hold")
-        wall_ns = monotonic_ns() - started_wall_ns
-        sim_ns = stamp_ns(self.header().stamp) - started_sim_ns
-        timing = {"wall_sec": round(wall_ns / SECOND_NS, 3), "sim_sec": round(sim_ns / SECOND_NS, 3),
-                  "real_time_factor": round(sim_ns / wall_ns, 3)}
-        print(f"LIVE_EXPLORE_TIMING: {json.dumps(timing)}", flush=True)
         print("PASS: pausing exploration led to acknowledged PX4 Hold", flush=True)
 
     def check_sensed_obstacle(self, candidate, before):
@@ -1601,8 +1606,10 @@ def verify(fixture, offboard_pid, check):
         try:
             if check in COURSE_CHECKS:
                 fixture.fly_course(check)
+            elif check == "live-explore":
+                fixture.measure_exploration()
             else:
-                fixture.explore(block_with_obstacle=check == "live-obstacle")
+                fixture.explore(block_with_obstacle=True)
         except (RuntimeError, AssertionError) as error:
             if check not in COURSE_CHECKS and isinstance(error, AssertionError):
                 raise

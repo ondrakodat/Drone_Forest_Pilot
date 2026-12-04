@@ -130,6 +130,7 @@ def main():
                         default="live-explore")
     parser.add_argument("--image", default="forestpilot-phase2:local", help="already built local ROS image")
     parser.add_argument("--mapping-period", type=float, default=0.63, help="occupancy publication period in seconds")
+    parser.add_argument("--sim-rate", type=float, help="Gazebo real-time factor target for live-explore (default: 0.5)")
     parser.add_argument("--ros-cpus", type=float, help="CPU quota for the ROS service in logical-core equivalents")
     parser.add_argument("--ros-memory-mib", type=int, help="ROS service memory limit in MiB, with swap disabled")
     args = parser.parse_args()
@@ -137,6 +138,15 @@ def main():
         parser.error("--runs must be positive")
     if not isfinite(args.mapping_period) or args.mapping_period <= 0:
         parser.error("--mapping-period must be finite and positive")
+    low_load = args.check == "live-explore"
+    sim_rate = args.sim_rate
+    if sim_rate is not None:
+        if not low_load:
+            parser.error("--sim-rate is available for live-explore")
+        if not isfinite(sim_rate) or sim_rate <= 0:
+            parser.error("--sim-rate must be finite and positive")
+    elif low_load:
+        sim_rate = 0.5
     if args.ros_cpus is not None and (not isfinite(args.ros_cpus) or args.ros_cpus <= 0):
         parser.error("--ros-cpus must be finite and positive")
     if args.ros_memory_mib is not None and args.ros_memory_mib <= 0:
@@ -157,7 +167,6 @@ def main():
     suites = {"course": SPATIAL_CHECKS, "forest": FOREST_CHECKS}
     checks = suites.get(args.check, (args.check,))
     prepared = checks[0] in COURSE_CHECKS
-    low_load = args.check == "live-explore"
     environment = os.environ | {
         "FOREST_SCENARIO": "warehouse",
         "FORESTPILOT_MAPPING_LIDAR": str(int(not prepared)),
@@ -165,6 +174,7 @@ def main():
         "FORESTPILOT_MAPPING_PERIOD_SEC": "" if prepared else str(args.mapping_period),
         "FORESTPILOT_SITL_SENSOR_ONLY": "1",
         "FORESTPILOT_SITL_LOW_LOAD": str(int(low_load)),
+        "FORESTPILOT_SITL_LOW_LOAD_RATE": "" if sim_rate is None else str(sim_rate),
         "FORESTPILOT_SITL_COMPACT_RGB": str(int(not prepared and not low_load)),
         "FORESTPILOT_FOLLOW_TARGET_ID": "0",
         "FORESTPILOT_SITL_OFFBOARD": "0",
@@ -184,6 +194,7 @@ def main():
             summary.write(json.dumps({
                 "run": index, "check": check, "image": args.image,
                 "mapping_period_sec": None if prepared else args.mapping_period,
+                "target_sim_rate": sim_rate,
                 **result,
             }) + "\n")
             summary.flush()
