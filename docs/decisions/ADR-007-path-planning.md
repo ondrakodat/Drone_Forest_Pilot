@@ -43,6 +43,11 @@ and fit a bounded amount of observed space.
   configured planning interval. Restart the periodic timer after a dispatch
   so it can continue reevaluating pose, velocity, input freshness and
   trajectory handoff.
+- While map revalidation is enabled, preserve the current trajectory when
+  its target update arrives before the corresponding map. If the supervisor
+  grants a live lease for that trajectory on a newer revision, the planner
+  can record the granted revision even when it skipped that occupancy sample.
+  A successor still requires a matching local map, goal, and live lease.
 
 ## Consequences
 

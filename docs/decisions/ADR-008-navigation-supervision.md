@@ -28,6 +28,11 @@ permission when an input, report or matching independent clearance expires.
   Its expiry cannot exceed the configured lease, source deadlines,
   candidate end or independent clearance freshness. The consumer must
   enforce both the ROS expiry and its own monotonic receipt watchdog.
+- During enabled map revalidation, an unavailable response that names the
+  same trajectory and an older positive map revision can be retried on the
+  next supervisor check. The previous lease keeps its original deadline.
+  The new revision requires a matching independent `CLEAR` before the
+  supervisor can issue a new lease.
 - Monitor `sensor_msgs/BatteryState` on `vehicle/battery`. Initially a
   battery source is optional unless `require_battery` is set. Once valid
   telemetry is observed, expired or invalid battery data inhibits

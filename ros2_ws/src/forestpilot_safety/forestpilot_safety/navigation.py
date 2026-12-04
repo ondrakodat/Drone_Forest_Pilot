@@ -354,6 +354,14 @@ class NavigationGuard:
             proof, stamp_ns(proof.value.checked_at), now, steady_now, self.proof_age,
         ))):
             window.proof = proof = None
+        if (window is self.map_window and proof is not None
+                and proof.value.result == CheckClearance.Response.MAP_UNAVAILABLE
+                and proof.value.trajectory_id == candidate.trajectory_id
+                and 0 < proof.value.map_revision < candidate.map_revision):
+            # The service can receive the request before its copy of the map.
+            # Retry on the next check, within the already issued lease.
+            window.proof = None
+            return None, "waiting for independent clearance"
         refresh_due = proof is None or max(
             now - stamp_ns(proof.value.checked_at), steady_now - proof.steady,
         ) >= self.proof_age - self.lease

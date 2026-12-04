@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 85 tests passed, including active trajectory tracking, obstacle rejection and frontier search comparison with exhaustive checks. |
+| ROS 2 Jazzy workspace | 12 packages checked and 90 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and out-of-order map-revalidation messages. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -209,6 +209,26 @@ the optimized stack completed one half-speed flight with measured arrival,
 confirmed Hold, landing, and disarm.
 
 [Record and replay the sensor input](simulation/README.md#replay-recorded-warehouse-sensors-without-gazebo)
+
+### Renewing motion permission across map revisions
+
+The planner can retain a live grant for the same trajectory when its goal,
+map and permission arrive out of order. During revalidation, an independent
+clearance reply for an older revision can trigger a retry within the existing
+lease. A new lease still requires a matching clearance for the exact revision.
+
+In the half-speed `priming-map` check, PX4 bound the renewed revision in
+8.38 ms. A blocked revision inhibited setpoints in 5.54 ms with zero late
+setpoints. PX4 confirmed Hold, landed, and disarmed. The separate
+`planner-revalidate` run timed out on the PX4 Offboard service reply before
+its map changes.
+
+At two logical-core equivalents and 1 GiB RAM, the preliminary warehouse
+series passed two of three runs. Neither of the two repeats on the final
+build reached the goal. One ran past the previous lease during revalidation,
+and the other reached no authorized frontier across two map revisions.
+
+[Repeat the PX4 map-change tests](simulation/README.md#verify-map-revalidation-during-follow)
 
 ## Quick start
 
