@@ -544,10 +544,11 @@ start the test series from the repository root.
 python scripts/phase10/repeat-warehouse.py logs/prepared-course --check course --runs 2
 ```
 
-Each repetition runs `course-climb`, `course-descend`, `course-under` and
-`course-blocked` in separate, fresh instances. Select one of these names
-to run a single case. The earlier `course-east` and `course-west` checks
-are available individually. The runner writes individual logs and a JSONL summary.
+Each repetition runs `course-climb`, `course-descend`, `course-under`,
+`course-blocked` and `course-chain` in separate, fresh instances. Select one
+of these names to run a single case. The earlier `course-east` and
+`course-west` checks are available individually. The runner writes individual
+logs and a JSONL summary.
 
 The course uses the `flight_course` world. Gazebo and the test runner load
 the same layout file. The fixture voxelizes its axis-aligned walls,
@@ -577,10 +578,37 @@ endpoint. It then requires confirmed Hold, landing and disarm.
 | Under the beam | 2 / 2 | Measured altitude loss of 0.089–0.092 m and entry into the footprint of the beam |
 | Higher north approach | 2 / 2 | Clearance approved the lower path from the same start and rejected the upper path. PX4 stayed in Hold with zero trajectory setpoints. |
 
-PX4 landed and disarmed on all eight runs in the repeat series. In the
+PX4 landed and disarmed on all eight runs in the four-case repeat series. In the
 initial series, one attempt under the beam lost motion permission at entry
 to Offboard, for a result of 7 / 8. The repeat series used the course's
 50 ms safety check period with a 200 ms motion lease.
+
+### Fly linked 3D legs
+
+`course-chain` follows a four-leg, 1.36 m route around the test hall's start
+area. It climbs, descends and climbs again while moving in X and Y.
+Each leg settles before the fixture requests the next trajectory. The
+supervisor checks each successor against the same prepared map, and the
+adapter must bind its matching lease and stay in confirmed PX4 Offboard.
+The test inserts a discontinuous 0.20 m altitude jump at the first
+checkpoint and requires the incumbent to retain its permission.
+
+The chain requires measured progress along every leg. It checks a minimum
+vertical movement of 0.04 m in the commanded direction against the
+previous observed checkpoint and a 0.14 m position tolerance. The
+runner saves the planned waypoints, the measured XYZ trace and proposal-to-
+activation times in `course-trace.json` in each chain run directory. Each
+odometry sample pairs elapsed simulation nanoseconds with an XYZ position
+in metres. Each successful run concludes in confirmed Hold, landing and disarm.
+
+All three runs of the wider-spaced route passed. The measured net
+displacement was 0.956–1.011 m, checkpoint errors were 0.028–0.140 m and
+the nine handoffs activated 67.13–138.37 ms after proposal. Every run
+rejected the altitude jump while retaining the incumbent lease. Earlier
+trials with a 0.09 m commanded descent sometimes measured under 0.02 m
+of downward progress. The updated route commands altitude changes of
+0.20–0.25 m per leg.
+[Watch the measured path](../README.md#four-linked-3d-legs)
 
 ## Verify Hold after a sensor-detected obstacle
 

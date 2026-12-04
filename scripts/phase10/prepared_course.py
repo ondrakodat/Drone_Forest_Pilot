@@ -5,7 +5,7 @@ from itertools import product
 from math import ceil, floor
 from pathlib import Path
 
-SPATIAL_CHECKS = ("course-climb", "course-descend", "course-under", "course-blocked")
+SPATIAL_CHECKS = ("course-climb", "course-descend", "course-under", "course-blocked", "course-chain")
 COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west")
 
 

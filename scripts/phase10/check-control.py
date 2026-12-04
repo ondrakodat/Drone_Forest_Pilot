@@ -277,11 +277,7 @@ class Fixture:
         return occupancy
 
     def publish_candidate(self, points, header):
-        expires = stamp_ns(header.stamp) + stamp_ns(points[-1].time_from_start) + 500_000_000
-        self.plan = TrajectoryCandidate(
-            header=header, trajectory_id=self.identity, map_revision=self.revision, points=points,
-            expires_at=Time(nanoseconds=expires).to_msg(),
-        )
+        self.plan = timed_candidate(self.identity, self.revision, header, points)
         self.trajectory.publish(self.plan)
 
     def play(self, points, header):
@@ -382,12 +378,20 @@ def xyz(point):
     return point.x, point.y, point.z
 
 
-def stationary_leg(location, rotation, target, settle_ns):
+def timed_candidate(identity, revision, header, points):
+    expires = stamp_ns(header.stamp) + stamp_ns(points[-1].time_from_start) + 500_000_000
+    return TrajectoryCandidate(
+        header=header, trajectory_id=identity, map_revision=revision, points=points,
+        expires_at=Time(nanoseconds=expires).to_msg(),
+    )
+
+
+def stationary_leg(location, rotation, target, settle_ns, *, priming_ns=2_200_000_000, limits=None):
     zero = (0.0, 0.0, 0.0)
     first = Sample(0, location, rotation, zero, zero)
     # Leave time for PX4 to receive a continuous heartbeat and confirm Offboard.
-    hold = Sample(2_200_000_000, location, rotation, zero, zero)
-    motion = rest_to_rest(hold, target, rotation, MotionLimits(), slots=100)
+    hold = Sample(priming_ns, location, rotation, zero, zero)
+    motion = rest_to_rest(hold, target, rotation, MotionLimits() if limits is None else limits, slots=100)
     settle = Sample(motion[-1].elapsed_ns + settle_ns, target, rotation, zero, zero)
     return [trajectory_point(sample) for sample in (first, hold, *motion, settle)]
 
@@ -399,6 +403,17 @@ class CourseFixture(Fixture):
         self.revision += 1
         self.prepared_map = course_occupancy(self.layout, self.revision)
         self.clearance = node.create_client(CheckClearance, BASE + "safety/check_clearance")
+
+    def publish_course_map(self, header):
+        self.prepared_map.header = header
+        self.map.publish(self.prepared_map)
+
+    def stop_after_course(self):
+        since_event, since_ack = len(self.events), len(self.acknowledgements)
+        withdrawn_at = monotonic_ns()
+        self.withdraw()
+        self.wait(lambda: self.confirmed_hold(since_event, since_ack), "PX4 did not confirm Hold after the course")
+        self.report_timing(withdrawn_at)
 
     def fly_course(self, check):
         routes = self.layout["test_map"]["routes"]
@@ -412,8 +427,7 @@ class CourseFixture(Fixture):
               f"target={tuple(round(axis, 3) for axis in target)}", flush=True)
         self.identity += 1
         header = self.header()
-        self.prepared_map.header = header
-        self.map.publish(self.prepared_map)
+        self.publish_course_map(header)
         self.publish_candidate(stationary_leg(location, rotation, target, 3 * SECOND_NS), header)
 
         def decided():
@@ -461,13 +475,119 @@ class CourseFixture(Fixture):
         self.wait(arrived, f"PX4 did not reach the fixed {check} endpoint")
         final = xyz(self.data["odometry"].pose.pose.position)
         measured_offset = tuple(round(end - start, 3) for start, end in zip(location, final))
-        since_event, since_ack = len(self.events), len(self.acknowledgements)
-        withdrawn_at = monotonic_ns()
-        self.withdraw()
-        self.wait(lambda: self.confirmed_hold(since_event, since_ack), f"PX4 did not confirm Hold after {check}")
-        self.report_timing(withdrawn_at)
+        self.stop_after_course()
         print(f"PASS: {check} measured delta_xyz={measured_offset} m, "
               f"position error={dist(final, target):.3f} m", flush=True)
+
+
+class CourseChainFixture(CourseFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.successors = node.create_publisher(TrajectoryCandidate, BASE + "planning/successor", 1)
+        self.trace_origin = None
+        self.trace = []
+        self.course_limits = MotionLimits(max_speed_mps=0.3, max_acceleration_mps2=0.4)
+
+    def tick(self):
+        super().tick()
+        if self.trace_origin is not None and self.mode(OFFBOARD):
+            message = self.data["odometry"]
+            elapsed = stamp_ns(message.header.stamp) - self.trace_origin
+            if not self.trace or elapsed > self.trace[-1][0]:
+                self.trace.append((elapsed, xyz(message.pose.pose.position)))
+
+    def wait_at_checkpoint(self, origin, target, measured_start):
+        motion_finished = stamp_ns(self.plan.header.stamp) + stamp_ns(self.plan.points[-2].time_from_start)
+        dx, dy, dz = (end - start for start, end in zip(origin, target))
+        direction = 1 if dz > 0 else -1
+        vertical_remaining = (target[2] - measured_start[2]) * direction
+        minimum_height_change = max(0.04, 0.5 * vertical_remaining)
+
+        def reached():
+            odometry = self.data["odometry"]
+            position = xyz(odometry.pose.pose.position)
+            if self.inhibited_at is not None:
+                raise RuntimeError(f"course-chain lost permission at {position} before {target}")
+            x, y, z = (axis - start for axis, start in zip(position, measured_start))
+            advanced = (x * dx + y * dy >= 0.6 * (dx ** 2 + dy ** 2)
+                        and (dz == 0 or z * direction >= minimum_height_change))
+            if (self.mode(OFFBOARD) and stamp_ns(odometry.header.stamp) >= motion_finished
+                    and advanced and dist(position, target) <= 0.14 and self.stationary()):
+                return position
+            return None
+
+        return self.wait(reached, f"PX4 did not settle at the 3D checkpoint {target}", timeout=8)
+
+    def stage_leg(self, origin, rotation, target):
+        self.identity += 1
+        points = stationary_leg(origin, rotation, target, 4 * SECOND_NS, priming_ns=450_000_000,
+                                limits=self.course_limits)
+        candidate = timed_candidate(self.identity, self.revision, self.header(), points)
+        self.successors.publish(candidate)
+        return candidate
+
+    def fly_course(self, check):
+        offsets = self.layout["test_map"]["routes"][check]["waypoint_offsets_xyz"]
+        pose = self.data["odometry"].pose.pose
+        start = xyz(pose.position)
+        route = [tuple(axis + offset for axis, offset in zip(start, waypoint)) for waypoint in offsets]
+        rotation = (*xyz(pose.orientation), pose.orientation.w)
+        assert hypot(*start[:2]) <= 0.12, f"course takeoff drifted from the pad: {start}"
+        observed, handoffs_ms = [], []
+        try:
+            self.traverse(start, route, rotation, observed, handoffs_ms)
+        finally:
+            report = {
+                "waypoints_m": [start, *route],
+                "observed_checkpoints_m": observed,
+                "checkpoint_errors_m": [
+                    round(dist(position, target), 3) for position, target in zip(observed, route)
+                ],
+                "vertical_displacements_m": [
+                    round(position[2] - previous[2], 3)
+                    for previous, position in zip([start, *observed], observed)
+                ],
+                "handoffs_ms": handoffs_ms,
+                "net_displacement_m": round(dist(start, observed[-1]), 3) if observed else 0.0,
+                "odometry": self.trace,
+            }
+            print("COURSE_CHAIN: " + json.dumps(report), flush=True)
+        print(f"PASS: four 3D legs with three handoffs moved {report['net_displacement_m']:.3f} m in Offboard",
+              flush=True)
+
+    def traverse(self, start, route, rotation, observed, handoffs_ms):
+        header = self.header()
+        self.publish_course_map(header)
+        self.play(stationary_leg(start, rotation, route[0], 4 * SECOND_NS, limits=self.course_limits), header)
+        self.trace_origin = stamp_ns(header.stamp)
+        self.enter()
+        modes_since = len(self.mode_changes)
+        observed.append(self.wait_at_checkpoint(start, route[0], start))
+
+        # A proposed altitude jump must leave the independently cleared incumbent active.
+        x, y, z = route[0]
+        discontinuous = self.stage_leg((x, y, z + 0.20), rotation, route[1])
+        checked_at = monotonic() + 0.35
+        self.wait(lambda: monotonic() >= checked_at, "observe rejection of the altitude jump", timeout=2)
+        lease = self.data["permission"]
+        assert lease.granted and lease.trajectory_id == self.plan.trajectory_id and self.mode(OFFBOARD), lease
+        assert not any(event["outcome"] == "handoff" and event["request_id"] == str(discontinuous.trajectory_id)
+                       for event, _ in self.events)
+        print("PASS: an altitude jump left the incumbent lease and Offboard intact", flush=True)
+
+        for origin, target in zip(route, route[1:]):
+            started = monotonic_ns()
+            successor = self.stage_leg(origin, rotation, target)
+            self.wait(lambda: any(event["outcome"] == "handoff" and event["request_id"] == str(successor.trajectory_id)
+                                  for event, _ in self.events), "PX4 did not activate an authorized 3D successor",
+                      timeout=2)
+            handoffs_ms.append(round((monotonic_ns() - started) / 1e6, 2))
+            self.plan = successor
+            observed.append(self.wait_at_checkpoint(origin, target, observed[-1]))
+
+        assert self.mode(OFFBOARD) and not self.mode_changes[modes_since:]
+        assert dist(start, observed[-1]) >= 0.85 * dist(start, route[-1])
+        self.stop_after_course()
 
 
 def with_priming(points):
@@ -1440,7 +1560,7 @@ def main():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
-            fixture = {**dict.fromkeys(COURSE_CHECKS, CourseFixture),
+            fixture = {**dict.fromkeys(COURSE_CHECKS, CourseFixture), "course-chain": CourseChainFixture,
                        "follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,

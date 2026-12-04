@@ -54,6 +54,16 @@ A higher path has the same horizontal endpoint and must be rejected when
 its padded envelope touches the beam. Gazebo odometry verifies measured
 motion on all relevant axes. [Run the 3D course](simulation/README.md#fly-the-prepared-test-course)
 
+### Four linked 3D legs
+
+![Accelerated replay showing measured X, Y and Z motion through four linked checkpoints, with the altitude history beside the path.](docs/media/prepared-course-replay.gif)
+
+The prepared route covers 1.36 m in four legs. Three clear successor
+trajectories take over while PX4 stays in Offboard. The probe also proposes
+an altitude jump and checks that the current lease remains active. The replay
+uses the measured Gazebo odometry from one passing run.
+[Linked route and measurements](simulation/README.md#fly-linked-3d-legs)
+
 ## Onboard camera replay
 
 ![Onboard RGB replay from the X500's forward camera during simulated takeoff, hover and landing in the warehouse. The overlay displays the simulation time and odometry altitude.](docs/media/warehouse-fpv.gif)
@@ -82,6 +92,7 @@ and ended with landing and disarm.
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The repeat runner confirmed three more arrivals, including one after the selected-goal refresh update. Each pass required measured arrival, confirmed Hold, landing and disarm. |
 | Prepared 3D flight course | The repeat series passed all 8 cases. Six flights exercised altitude changes and reached their checkpoints within 0.08 m. Both higher north paths were rejected with zero Offboard setpoints while independent clearance approved the lower paths at the same XY. |
+| Linked 3D flight legs | Three repeated four-leg flights passed. PX4 stayed in Offboard across all nine handoffs and rejected each proposed altitude jump. Measured net displacement was 0.956–1.011 m, and proposal-to-activation delay was 67–138 ms. |
 | Obstacle detected by live warehouse sensors | With a 0.63 s map period, three of four recent tests passed. On passes, inhibition followed receipt of the occupied map by 16.86–20.07 ms. The full interval from the spawn request was 391.24–808.87 ms. At 0.30 s, all six attempts withheld Offboard during authorization. |
 | Live open-forest map in PX4 Hold | The same profile gave 12 unknown approaches out of 12. Much of the overhead envelope remained unobserved. |
 | Map updates before and after Offboard | In the controlled corridor, the adapter bound an independently cleared revision in Hold in 15.57 ms. A later blocked revision inhibited setpoints in 7.51 ms with zero late setpoints. PX4 confirmed Hold, landed and disarmed. |

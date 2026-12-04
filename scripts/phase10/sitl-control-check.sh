@@ -49,7 +49,8 @@ frontier_check=false
 if [[ $check == live-explore || $check == live-obstacle ]]; then
     frontier_check=true
 fi
-if [[ $check == handoff || $check == pending-map || $check == planner-* || $frontier_check == true ]]; then
+if [[ $check == handoff || $check == pending-map || $check == planner-* || $check == course-chain ||
+      $frontier_check == true ]]; then
     handoff=true
 fi
 if [[ $check == pending-map || $check == priming-map || $check == pending-offboard-map ||

@@ -24,7 +24,15 @@
         "course-climb": {"offset_xyz": [0.16, -0.10, 0.23], "clear": true},
         "course-descend": {"offset_xyz": [-0.16, 0.10, -0.23], "clear": true},
         "course-under": {"end_xy": [0, 0.30], "delta_z": -0.14, "min_y": 0.24, "clear": true},
-        "course-blocked": {"end_xy": [0, 0.30], "end_z": 3.30, "clear_alternative": "course-under", "clear": false}
+        "course-blocked": {"end_xy": [0, 0.30], "end_z": 3.30, "clear_alternative": "course-under", "clear": false},
+        "course-chain": {
+          "waypoint_offsets_xyz": [
+            [0.18, -0.16, 0.20],
+            [0.38, -0.34, -0.03],
+            [0.60, -0.48, -0.23],
+            [0.80, -0.65, 0.02]
+          ]
+        }
       }
     }
   }

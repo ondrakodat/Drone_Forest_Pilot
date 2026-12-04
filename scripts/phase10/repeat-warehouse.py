@@ -18,6 +18,7 @@ def run_check(compose, check, directory, environment):
     started = monotonic()
     phase = "startup"
     status = 1
+    cleanup_status = 0
     with (directory / "check.log").open("w", encoding="utf-8") as log:
         try:
             status = subprocess.run(
@@ -43,12 +44,24 @@ def run_check(compose, check, directory, environment):
                     service_log.write("Timed out while collecting Compose logs.\n")
                     service_log.flush()
                 finally:
-                    subprocess.run([*compose, "down", "--remove-orphans"], cwd=ROOT, env=environment,
-                                   stdout=service_log, stderr=subprocess.STDOUT, timeout=30, check=True)
+                    try:
+                        cleanup_status = subprocess.run(
+                            [*compose, "down", "--remove-orphans"], cwd=ROOT, env=environment,
+                            stdout=service_log, stderr=subprocess.STDOUT, timeout=30,
+                        ).returncode
+                    except subprocess.TimeoutExpired:
+                        service_log.write("Timed out while removing the Compose instance.\n")
+                        cleanup_status = 124
+    if cleanup_status and status == 0:
+        phase, status = "cleanup", cleanup_status
     result = {"phase": phase, "exit_code": status, "elapsed_sec": round(monotonic() - started, 2), "detail": ""}
+    if cleanup_status:
+        result["cleanup_exit_code"] = cleanup_status
     lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
     if status:
-        last_line = next((line.strip() for line in reversed(lines) if line.strip()), "")
+        detail_lines = ((directory / "services.log").read_text(encoding="utf-8", errors="replace").splitlines()
+                        if phase == "cleanup" else lines)
+        last_line = next((line.strip() for line in reversed(detail_lines) if line.strip()), "")
         result["detail"] = next((line for line in reversed(lines)
                                  if line.startswith(("RuntimeError:", "AssertionError:"))), last_line)
     if check == "live-obstacle":
@@ -56,6 +69,15 @@ def run_check(compose, check, directory, environment):
         for line in lines:
             if line.startswith(prefix):
                 result["obstacle_timing"] = json.loads(line.removeprefix(prefix))
+    if check == "course-chain":
+        prefix = "COURSE_CHAIN: "
+        for line in lines:
+            if line.startswith(prefix):
+                trace = json.loads(line.removeprefix(prefix))
+                (directory / "course-trace.json").write_text(json.dumps(trace, indent=2) + "\n", encoding="utf-8")
+                result["course_chain"] = {name: trace[name] for name in (
+                    "checkpoint_errors_m", "net_displacement_m", "vertical_displacements_m", "handoffs_ms",
+                )}
     return result
 
 
@@ -109,6 +131,9 @@ def main():
             summary.flush()
             print(f"{index}/{total} {check} {'PASS' if result['exit_code'] == 0 else 'FAIL'} {result['detail']}".rstrip(),
                   flush=True)
+            if result.get("cleanup_exit_code"):
+                print("Stopping the series because Compose cleanup failed. See services.log.", flush=True)
+                break
     print(f"{args.check} passed {passed}/{total}", flush=True)
     return int(passed != total)
 
