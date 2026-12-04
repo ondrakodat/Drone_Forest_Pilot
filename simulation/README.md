@@ -552,6 +552,50 @@ factor for `live-explore` while keeping the same sensors and map period.
 The runner records the target and the observed rate during the exploration
 attempt. The observed rate can differ from the target under load.
 
+### Replay recorded warehouse sensors without Gazebo
+
+Start the low-load warehouse profile with upper panoramic LiDAR and normal
+Offboard disabled, as in the live exploration command above. Capture a fresh
+takeoff, hover and landing using the existing `live-envelope` probe.
+
+```sh
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh \
+  bash /control-checks/record-warehouse-sensors.sh /tmp/forestpilot-sensor-bag
+mkdir -p logs
+docker compose -f simulation/compose.yaml cp ros:/tmp/forestpilot-sensor-bag logs/warehouse-sensor-bag
+docker compose -f simulation/compose.yaml down
+```
+
+The MCAP contains the original simulated clock, static transforms, depth
+image and intrinsics, LiDAR, IMU, odometry and PX4 state and battery topics.
+Recording uses simulation timestamps. Playing at `1.0` schedules the original
+simulated intervals against the playback machine's clock. Use the same bag
+for each CPU quota.
+
+```sh
+docker run --rm --init --network none --cpus 2 --memory 1g --memory-swap 1g \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  --mount "type=bind,source=$PWD/logs/warehouse-sensor-bag,target=/bag,readonly" \
+  --mount "type=bind,source=$PWD/scripts/phase10,target=/checks,readonly" \
+  --entrypoint bash forestpilot-phase2:local -ec '
+    source /opt/ros/jazzy/setup.bash
+    source /opt/forestpilot-px4/local_setup.bash
+    source /opt/forestpilot/install/local_setup.bash
+    status=0
+    bash /checks/replay-warehouse-sensors.sh /bag || status=$?
+    cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.events
+    exit "$status"
+  '
+```
+
+The container includes the bag player, camera and LiDAR processing, mapping,
+exploration, planning, clearance, safety and the measurement probe. Gazebo,
+PX4, and the Offboard adapter stay outside the replay. The JSON shows the
+observed simulation-clock to wall-clock ratio, fused map updates, recorded
+sensor age at map-diagnostic receipt and wall-clock diagnostic-to-candidate
+latency for matching map revisions. The two ROS topics can arrive out of
+order. Only nonnegative matched intervals contribute to the latency summary.
+
 ## Fly the prepared test course
 
 Build the ROS image and pull the PX4 SITL image as described above, then

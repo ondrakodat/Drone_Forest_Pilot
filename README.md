@@ -157,8 +157,6 @@ configured real-time target.
 | 6.0 | 2 / 2 | 0.887× | 802.7–804.5 MiB | Both flights arrived, confirmed Hold, landed, and disarmed. CPU quota throttling occurred in 5.5–6.6% of scheduling periods. |
 
 The two successful six-core runs processed the sensor stream at 0.887×.
-The next sizing check will replay sensor inputs at a fixed wall-clock rate
-with Gazebo rendering disabled.
 
 The measurements use the `f326926` navigation code and Docker cgroup v2
 on an AMD Ryzen 5 7535HS (x86-64). The CPU column is a time quota expressed
@@ -169,6 +167,31 @@ depth/LiDAR profile. ARM performance, full-rate sensor processing, onboard
 localization and camera-based detection still require separate measurements.
 
 [Repeat the resource-limited test](simulation/README.md#profile-the-ros-service-under-resource-limits)
+
+### Recorded sensor replay at 1.0×
+
+A 26.052 s warehouse capture provides the same takeoff, hover and landing
+inputs to each run. It contains 782 depth frames, 313 LiDAR clouds and 1,303
+odometry samples. The isolated x86 container has 1 GiB RAM and runs the
+ROS graph, the bag player and the probe. Playback uses the recorded simulation
+clock. Candidate counts reflect populated trajectories; this benchmark
+measures computation through planning without commanding a vehicle.
+
+| ROS CPU quota | Fused map revisions per run | Revisions with trajectory candidates per run | Map acquisition age p95 | Peak memory |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.0 | 38–39 | 0, 0 | 243–274 ms | 536 MiB |
+| 2.0 | 38–39 | 0, 0 | 113–132 ms | 536 MiB |
+| 3.0 | 40, 40 | 0, 0 | 108–128 ms | 535 MiB |
+| 4.0 | 40–41 | 1, 3 | 100–136 ms | 536 MiB |
+
+Each quota replayed the full capture twice at an observed rate between
+0.994× and 1.000×. Two logical-core equivalents sustained mapping with
+roughly half the p95 acquisition age of one core. Four was the lowest quota
+that produced a trajectory candidate in both runs. The capture yielded zero
+navigation permissions at all quotas. These are measurements of one sensor
+trace on x86. Board selection and sustained navigation remain separate checks.
+
+[Record and replay the sensor input](simulation/README.md#replay-recorded-warehouse-sensors-without-gazebo)
 
 ## Quick start
 
