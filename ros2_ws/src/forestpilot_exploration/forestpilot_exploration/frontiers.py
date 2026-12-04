@@ -228,40 +228,71 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     candidates = nsmallest(settings.max_groups, candidates,
                            key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
 
+    def rank_views(allowed, travel_distances, path_to):
+        retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
+
+        def view_cost(cell, yaw):
+            travel = travel_distances[cell]
+            if heading is None or settings.heading_cost_m_per_rad == 0:
+                return travel
+            return travel + settings.heading_cost_m_per_rad * abs(remainder(yaw - heading, tau))
+
+        ranked = []
+        for group_index, group in enumerate(candidates):
+            views = [(1, cell, yaw, sensor, cost) for _, cell, yaw, sensor, cost in
+                     closest_views(allowed, travel_distances, group.center, settings, view_cost)]
+            if retain:
+                yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
+                views.append((0, preferred.cell, yaw, sensor, view_cost(preferred.cell, yaw)))
+            for priority, cell, yaw, sensor, cost in views:
+                gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
+                if gain:
+                    ranked.append((priority, -gain / (1 + cost), travel_distances[cell], cell, group_index, yaw, gain))
+
+        best = None
+        viable_groups = set()
+        for priority, _, travel, cell, index, yaw, gain in sorted(ranked):
+            if index in viable_groups:
+                continue
+            route = path_to(cell)
+            if route is None:
+                continue
+            viable_groups.add(index)
+            if best is None:
+                aim = preferred.aim if priority == 0 else candidates[index].center
+                best = Observation(cell, aim, yaw, route, travel, gain)
+        return best, viable_groups
+
+    def verified_path(cell):
+        route = recover_path(snapshot, parents, start, cell)
+        if swept_clearance(snapshot, route, padding, settings.max_voxel_checks).code == CheckClearance.Response.CLEAR:
+            return route
+        return None
+
     allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded
                and (distance_limit == 0.0 or distances[cell] <= distance_limit)}
-    retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
-
-    def view_cost(cell, yaw):
-        travel = distances[cell]
-        if heading is None or settings.heading_cost_m_per_rad == 0:
-            return travel
-        return travel + settings.heading_cost_m_per_rad * abs(remainder(yaw - heading, tau))
-
-    ranked = []
-    viable_groups = set()
-    for group_index, group in enumerate(candidates):
-        views = [(1, cell, yaw, sensor, cost)
-                 for _, cell, yaw, sensor, cost in closest_views(allowed, distances, group.center, settings, view_cost)]
-        if retain:
-            yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
-            views.append((0, preferred.cell, yaw, sensor, view_cost(preferred.cell, yaw)))
-        for priority, cell, yaw, sensor, cost in views:
-            gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
-            if gain:
-                ranked.append((priority, -gain / (1 + cost), distances[cell], cell, group_index, yaw, gain))
-
-    best = None
-    for priority, _, travel, cell, index, yaw, gain in sorted(ranked):
-        if index in viable_groups:
-            continue
-        route = recover_path(snapshot, parents, start, cell)
-        if swept_clearance(snapshot, route, padding, settings.max_voxel_checks).code != CheckClearance.Response.CLEAR:
-            continue
-        viable_groups.add(index)
-        if best is None:
-            aim = preferred.aim if priority == 0 else candidates[index].center
-            best = Observation(cell, aim, yaw, route, travel, gain)
+    best, viable_groups = rank_views(allowed, distances, verified_path)
+    if best is None and distance_limit > 0:
+        # A short direct path can fit the distance limit even if the grid route is longer.
+        shortcuts = []
+        for cell, grid_distance in distances.items():
+            if cell in excluded or grid_distance <= distance_limit:
+                continue
+            station = snapshot.center(cell)
+            travel = dist(start, station)
+            if travel <= distance_limit:
+                shortcuts.append((travel, cell, station))
+        # closest_views uses travel order for its lower bound.
+        direct_distances = {}
+        direct_stations = {}
+        for travel, cell, station in sorted(shortcuts):
+            if swept_clearance(snapshot, (start, station), padding, settings.max_voxel_checks).code == (
+                CheckClearance.Response.CLEAR
+            ):
+                direct_distances[cell] = travel
+                direct_stations[cell] = station
+        if direct_stations:
+            best, viable_groups = rank_views(direct_stations, direct_distances, lambda cell: (start, direct_stations[cell]))
 
     unavailable = len(groups) - len(viable_groups)
     detail = "selected a verified observation pose" if best else "no reachable frontier viewpoint within the search limits"

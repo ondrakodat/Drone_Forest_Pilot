@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 114 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons, input timing and permission renewal. |
+| ROS 2 Jazzy workspace | 12 packages checked and 116 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons, input timing and permission renewal. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -427,6 +427,29 @@ confirmed Hold, and landed. Peak ROS memory was 802.1–802.6 MiB. The
 third run stayed in Hold because no frontier remained authorized
 across two revisions, then landed and disarmed. Both successful flights
 stopped at the planned exploration pause with a matching grant.
+
+#### Bounded exploration paths
+
+When a bounded search finds no useful viewpoint through voxel centers,
+the explorer checks direct paths to reachable candidate centers within
+the same distance limit. The entire swept envelope must be observed free
+before the viewpoint enters the visibility ranking.
+
+On a prepared 3D map at 0.4 m resolution, a 0.49 m direct path qualified
+under the 0.60 m limit. An obstacle in that path prevented selection.
+All 116 regression tests passed. The unrestricted search produced
+identical results on 12 generated map and pose combinations, with a
+median of 91.9 ms compared with 96.0 ms for the reference build in that
+comparison.
+
+![Two 3D views of the regression map. The free 0.49 m direct path is eligible, and the same path is rejected where it intersects an occupied voxel.](docs/media/bounded-frontier-shortcut.png)
+
+With two logical-core equivalents, 1 GiB for ROS, a 20 ms CPU quota
+period, and a 0.5× simulation target, two of three warehouse runs reached
+their observation pose, confirmed Hold, and landed. Peak ROS memory was
+801.2–805.1 MiB. The third found a goal and reached PX4 Offboard telemetry.
+Its mode service response timed out before the adapter released motion,
+and PX4 entered failsafe.
 
 ## Quick start
 

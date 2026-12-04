@@ -141,6 +141,34 @@ def test_observation_distance_limit_covers_the_path_from_the_current_pose():
     assert choose_observation(snapshot, start, 0.74, too_short, preferred=nearby.observation).observation is None
 
 
+@pytest.mark.parametrize("blocked", [False, True])
+def test_bounded_search_checks_the_short_diagonal_to_an_observation_pose(blocked):
+    message = corridor_map()
+    message.resolution = 0.4
+    if blocked:
+        for voxel in message.voxels:
+            if tuple(voxel.index) == (3, 3, 3):
+                voxel.state = OccupancyVoxel.OCCUPIED
+                break
+    snapshot = OccupancySnapshot(message)
+    start = (1.12, 1.4, 1.4)
+    goal = (3, 4, 3)
+    free = set(snapshot.indices(CellState.FREE))
+    settings = SearchSettings(sensor_offset_m=(0., 0., 0.), max_observation_distance_m=0.6)
+    parents, distances = reachable_centers(snapshot, free, start, 0.0, settings)
+    target = snapshot.center(goal)
+    assert goal in parents and distances[goal] > settings.max_observation_distance_m
+    assert dist(start, target) < settings.max_observation_distance_m
+
+    choice = choose_observation(snapshot, start, 0.0, settings, excluded=free - {goal}).observation
+    if blocked:
+        assert choice is None
+    else:
+        assert choice is not None
+        assert choice.path == (start, target)
+        assert choice.distance_m == pytest.approx(dist(start, target))
+
+
 def test_started_bounded_observation_keeps_its_pose_only_while_the_remaining_route_is_clear():
     snapshot = corridor()
     start = (2.5, 3.5, 3.5)
