@@ -47,6 +47,7 @@ BASE = "/forestpilot/verification/"
 FOLLOW = "/forestpilot/follow_check/"
 HOLD = VehicleStatus.NAVIGATION_STATE_AUTO_LOITER
 OFFBOARD = VehicleStatus.NAVIGATION_STATE_OFFBOARD
+LANDING_MODES = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
 RETAINED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
@@ -233,12 +234,11 @@ class Fixture:
                 future.cancel()
 
     def land(self, *, timeout=60, **fields):
-        landing = (VehicleStatus.NAVIGATION_STATE_AUTO_LAND, VehicleStatus.NAVIGATION_STATE_AUTO_RTL)
         status = self.data["px4"]
         if status.arming_state == VehicleStatus.ARMING_STATE_DISARMED:
             return
         since = len(self.mode_changes)
-        already_landing = status.nav_state in landing
+        already_landing = status.nav_state in LANDING_MODES
         future = None
         code = VehicleCommand.VEHICLE_CMD_NAV_LAND
         if not already_landing:
@@ -250,7 +250,7 @@ class Fixture:
             if future is not None and future.done():
                 reply = future.result().reply
                 assert reply.command == code and reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, reply
-            entered = already_landing or any(mode in landing for _, mode, _ in self.mode_changes[since:])
+            entered = already_landing or any(mode in LANDING_MODES for _, mode, _ in self.mode_changes[since:])
             return entered and self.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED
 
         try:
@@ -1035,6 +1035,7 @@ class PendingOffboardMapFixture(Fixture):
         self.offboard_reply = None
         self.release_reply = Future()
         self.offboard_attempts = 0
+        self.hold_all_offboard_replies = False
         group = ReentrantCallbackGroup()
         node.create_service(CommandService, BASE + "vehicle/command_proxy", self.forward_command,
                             callback_group=group)
@@ -1048,7 +1049,7 @@ class PendingOffboardMapFixture(Fixture):
         hold_reply = False
         if command.command == VehicleCommand.VEHICLE_CMD_DO_SET_MODE and command.param2 == 6.0:
             self.offboard_attempts += 1
-            hold_reply = self.offboard_attempts == 1
+            hold_reply = self.offboard_attempts == 1 or self.hold_all_offboard_replies
         response = await self.px4.call_async(request)
         if hold_reply:
             assert response.reply.result == VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, response.reply
@@ -1056,13 +1057,16 @@ class PendingOffboardMapFixture(Fixture):
             await self.release_reply
         return response
 
-    def revalidate_before_offboard_ack(self, *, require_retry=False):
+    def wait_stationary_local_position(self):
         def ready_position():
             local = self.data.get("px4_local")
             return (local and local.xy_valid and local.z_valid and local.v_xy_valid and local.v_z_valid
                     and local.heading_good_for_control and self.mode(HOLD) and self.stationary())
 
         self.wait(ready_position, "PX4 did not report a valid stationary local position for priming")
+
+    def revalidate_before_offboard_ack(self, *, require_retry=False):
+        self.wait_stationary_local_position()
         initial = self.candidate(0.35, settle_ns=3 * SECOND_NS)
         since = len(self.events)
         self.start_priming()
@@ -1102,6 +1106,38 @@ class PendingOffboardMapFixture(Fixture):
         self.withdraw()
         self.wait(lambda: self.confirmed_hold(since_event, since_ack), "PX4 did not confirm Hold after withdrawal")
         print("PASS: pending Offboard bound a new revision and waited for acknowledgment before movement", flush=True)
+
+    def verify_offboard_ack_timeout(self):
+        self.wait_stationary_local_position()
+        self.hold_all_offboard_replies = True
+        self.candidate(0.35, settle_ns=3 * SECOND_NS)
+        since = len(self.events)
+        since_modes = len(self.mode_changes)
+        since_ack = len(self.acknowledgements)
+        self.start_priming()
+        try:
+            self.wait(lambda: self.offboard_reply is not None and self.mode(OFFBOARD),
+                      "PX4 did not report Offboard with the first accepted reply held")
+            self.wait(lambda: any(
+                event["outcome"] == "timeout" and event["requested_mode"] == str(OFFBOARD)
+                and "service acknowledgement" in detail for event, detail in self.events[since:]
+            ), "adapter did not time out waiting for the Offboard service replies")
+            assert self.offboard_attempts == 2, self.offboard_attempts
+            assert not self.confirm(OFFBOARD, since) and not self.setpoints, "motion escaped acknowledgement gating"
+
+            def recovered_mode():
+                if self.confirmed_hold(since, since_ack):
+                    return "Hold"
+                if any(mode in LANDING_MODES for _, mode, _ in self.mode_changes[since_modes:]):
+                    return "autonomous recovery"
+                return None
+
+            recovery = self.wait(recovered_mode, "PX4 did not reach Hold or autonomous recovery after Offboard timeout")
+            assert not self.setpoints, "motion escaped acknowledgement gating during recovery"
+            print(f"PASS: both Offboard replies timed out and PX4 reached {recovery} with zero trajectory setpoints",
+                  flush=True)
+        finally:
+            self.release_reply.set_result(None)
 
 
 class LiveExplorationFixture(Fixture):
@@ -1646,11 +1682,15 @@ def verify(fixture, offboard_pid, check):
             course_offboard = check in COURSE_CHECKS and fixture.mode(OFFBOARD)
             if course_offboard:
                 fixture.withdraw()
+
+            def ready_for_landing():
+                return fixture.data["px4"].nav_state in (HOLD, *LANDING_MODES)
+
             if course_offboard or fixture.inhibited_at is not None:
-                fixture.wait(lambda: fixture.mode(HOLD)
+                fixture.wait(lambda: ready_for_landing()
                              or fixture.data["px4"].arming_state == VehicleStatus.ARMING_STATE_DISARMED,
-                             "PX4 did not reach Hold or disarm after inhibition", timeout=120)
-            if fixture.mode(HOLD):
+                             "PX4 did not reach Hold, autonomous landing, or disarm after inhibition", timeout=120)
+            if ready_for_landing():
                 fixture.land(timeout=120, **no_target)
                 if check in COURSE_CHECKS:
                     print("COURSE: landed and disarmed after an incomplete check", flush=True)
@@ -1661,6 +1701,8 @@ def verify(fixture, offboard_pid, check):
         fixture.revalidate_during_priming()
     elif check in ("pending-offboard-map", "lost-offboard-reply"):
         fixture.revalidate_before_offboard_ack(require_retry=check == "lost-offboard-reply")
+    elif check == "offboard-ack-timeout":
+        fixture.verify_offboard_ack_timeout()
     elif check == "pending-map":
         fixture.interrupt_handoff()
     elif check.startswith("planner-"):
@@ -1681,7 +1723,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["motion", "link-loss", "follow", "handoff", "planner-follow",
                                           "planner-revalidate", "pending-map", "priming-map", "live-envelope",
-                                          "pending-offboard-map", "lost-offboard-reply", "live-explore", "live-obstacle",
+                                          "pending-offboard-map", "lost-offboard-reply", "offboard-ack-timeout",
+                                          "live-explore", "live-obstacle",
                                           *COURSE_CHECKS])
     parser.add_argument("--offboard-pid", type=int, required=True)
     args = parser.parse_args()
@@ -1700,6 +1743,7 @@ def main():
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,
                        "lost-offboard-reply": PendingOffboardMapFixture,
+                       "offboard-ack-timeout": PendingOffboardMapFixture,
                        "live-envelope": LiveEnvelopeFixture, "live-explore": LiveExplorationFixture,
                        "live-obstacle": LiveExplorationFixture}.get(
                 args.check, Fixture,

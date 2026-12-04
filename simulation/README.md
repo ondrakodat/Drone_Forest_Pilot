@@ -482,9 +482,23 @@ telemetry. It publishes a harmless revision and requires independently
 renewed permission to bind while the reply is held. Motion starts only
 after release of the reply.
 
+### Verify missing Offboard acknowledgements
+
 Run `lost-offboard-reply` to hold the first response until after movement
 is authorized by a successful reply to the single retry. The probe also
 requires the adapter to accept a harmless map revision during the wait.
+
+Run `offboard-ack-timeout` in a fresh isolated `open` instance to hold
+both the original response and the response to the retry. The probe
+requires an acknowledgement timeout, zero trajectory setpoints, a
+confirmed Hold or autonomous Land or Return, and eventual disarm.
+
+```bash
+docker compose -f simulation/compose.yaml exec -T ros bash /checks/ros-sitl.sh bash /control-checks/sitl-control-check.sh offboard-ack-timeout
+```
+
+In live exploration and course checks, the probe observes ongoing
+automatic Land or Return through disarm before reporting a failed flight.
 
 ## Exercise a live exploration leg
 

@@ -451,6 +451,17 @@ their observation pose, confirmed Hold, and landed. Peak ROS memory was
 Its mode service response timed out before the adapter released motion,
 and PX4 entered failsafe.
 
+#### Missing Offboard acknowledgements
+
+Two controlled checks ran in fresh isolated SITL instances. With the
+first service reply held, one retry confirmed Offboard and allowed
+movement. With both replies held, the adapter timed out with zero
+trajectory setpoints, and PX4 entered autonomous recovery. Both
+checks confirmed landing and disarm. The live-flight probe now
+observes an ongoing automatic Land or Return through disarm.
+
+[Run the acknowledgement checks](simulation/README.md#verify-missing-offboard-acknowledgements)
+
 ## Quick start
 
 Run these commands from the repository root in Bash or PowerShell. Use Docker
