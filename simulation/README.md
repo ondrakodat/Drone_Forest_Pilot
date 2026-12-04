@@ -488,6 +488,12 @@ Run `lost-offboard-reply` to hold the first response until after movement
 is authorized by a successful reply to the single retry. The probe also
 requires the adapter to accept a harmless map revision during the wait.
 
+The adapter schedules its single retry after 500 ms or halfway through
+a shorter command deadline, whichever comes first. The retry requires
+fresh Offboard telemetry and a valid permission. The
+`OFFBOARD_RETRY_TIMING` line reports wall times from the original send
+to the observed retry, confirmation, and first setpoint or timeout.
+
 Run `offboard-ack-timeout` in a fresh isolated `open` instance to hold
 both the original response and the response to the retry. The probe
 requires an acknowledgement timeout, zero trajectory setpoints, a

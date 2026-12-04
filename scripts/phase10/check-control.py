@@ -1036,11 +1036,33 @@ class PendingOffboardMapFixture(Fixture):
         self.release_reply = Future()
         self.offboard_attempts = 0
         self.hold_all_offboard_replies = False
+        self.offboard_transitions = {}
         group = ReentrantCallbackGroup()
         node.create_service(CommandService, BASE + "vehicle/command_proxy", self.forward_command,
                             callback_group=group)
         node.create_subscription(VehicleLocalPosition, versioned("/fmu/out/vehicle_local_position", VehicleLocalPosition),
                                  lambda msg: self.data.update(px4_local=msg), qos_profile_sensor_data)
+
+    def diagnostics(self, message):
+        observed = monotonic_ns()
+        super().diagnostics(message)
+        values, _ = self.events[-1]
+        if values.get("requested_mode") == str(OFFBOARD):
+            self.offboard_transitions.setdefault(values["outcome"], observed)
+
+    def report_revalidation_timings(self):
+        super().report_revalidation_timings()
+        sent = self.offboard_transitions.get("sent")
+        if sent is None:
+            return
+        waits = {label: round((self.offboard_transitions[outcome] - sent) / 1e6, 2)
+                 for outcome, label in (("retried", "sent_to_retry_ms"), ("confirmed", "sent_to_confirmed_ms"),
+                                        ("timeout", "sent_to_timeout_ms"))
+                 if outcome in self.offboard_transitions}
+        if self.setpoints:
+            waits["sent_to_first_setpoint_ms"] = round((self.setpoints[0] - sent) / 1e6, 2)
+        if waits:
+            print(f"OFFBOARD_RETRY_TIMING: {json.dumps(waits)}", flush=True)
 
     async def forward_command(self, request, response):
         if not self.px4.service_is_ready():

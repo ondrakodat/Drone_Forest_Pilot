@@ -47,6 +47,7 @@ constexpr auto kOffboard = Status::NAVIGATION_STATE_OFFBOARD;
 constexpr auto kLand = Status::NAVIGATION_STATE_AUTO_LAND;
 constexpr auto kPrimeDuration = 1'200'000'000LL;
 constexpr auto kFutureTolerance = 50'000'000LL;
+constexpr int64_t kOffboardRetryDelay = 500'000'000;
 
 template<typename Clock>
 int64_t clock_ns()
@@ -588,10 +589,12 @@ private:
     }
     const auto request = mode_request(mode, tick);
     cancel_command();
+    const auto retry_at = mode == kOffboard ?
+      steady + std::min((deadline - steady) / 2, kOffboardRetryDelay) : deadline;
     try {
       pending_.emplace(ModeCommand{
         mode, id, request->request.command, commands_->async_send_request(request), deadline,
-        steady + (deadline - steady) / 2});
+        retry_at});
     } catch (const rclcpp::exceptions::RCLError &) {
       report("rejected", "PX4 command service could not send the request", tick, id, mode, true);
       return false;

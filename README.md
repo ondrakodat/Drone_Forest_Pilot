@@ -460,6 +460,26 @@ trajectory setpoints, and PX4 entered autonomous recovery. Both
 checks confirmed landing and disarm. The live-flight probe now
 observes an ongoing automatic Land or Return through disarm.
 
+The adapter schedules its single retry at 500 ms or halfway through
+the command timeout, whichever comes first. The retry requires fresh
+Offboard telemetry and a valid permission.
+
+| Controlled condition | Time from send to retry | Result |
+| --- | ---: | --- |
+| First reply held, updated adapter | 550.20 ms | Offboard confirmed at 600.56 ms. First setpoint at 601.51 ms. |
+| Both replies held, original adapter | 2,048.79 ms | Timeout at 4,048.85 ms, zero trajectory setpoints, landing and disarm. |
+| Both replies held, updated adapter | 549.67 ms | Timeout at 4,049.68 ms, zero trajectory setpoints, landing and disarm. |
+
+These are wall times at the probe in isolated `open` SITL instances.
+The original adapter also retried when only the first reply was held.
+The retry's service response timed out in that run. All 116 ROS
+regression tests passed on the updated build.
+
+The updated adapter also completed a warehouse run with two logical-core
+equivalents, 1 GiB for ROS, a 20 ms CPU quota period, and a 0.5× simulation
+target. The probe measured arrival after 0.211 m of motion, confirmed
+Hold, and observed landing and disarm. Peak ROS memory was 804.9 MiB.
+
 [Run the acknowledgement checks](simulation/README.md#verify-missing-offboard-acknowledgements)
 
 ## Quick start

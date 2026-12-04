@@ -978,6 +978,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Keep the original PX4 permission deadline while a same-revision renewal waits for the ROS clock.
 - [x] Check direct observation paths that fit the distance limit when routes through voxel centers yield no viewpoint.
 - [x] Exercise loss of both Offboard service replies and observe automatic recovery through disarm.
+- [x] Measure and reduce the time before the single Offboard retry.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.
