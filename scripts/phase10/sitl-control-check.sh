@@ -97,6 +97,7 @@ fi
     -p "max_candidate_age_sec:=$candidate_age" -p "max_map_age_sec:=$fixture_age" -p "max_battery_age_sec:=$battery_age" \
     -p response_timeout_sec:=4.0 -p "allow_handoff:=$handoff" \
     -p "allow_map_revalidation:=$revalidate" -p "report_period_sec:=$report_period" \
+    -p "trace_map_revalidation:=${FORESTPILOT_TRACE_REVALIDATION:-false}" \
     >"$logs/safety.log" 2>&1 &
 pids+=("$!")
 "$safety/clearance_server" "${shared[@]}" "${clearance_remap[@]}" "${map_remap[@]}" \

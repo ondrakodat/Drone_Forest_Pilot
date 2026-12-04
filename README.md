@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 90 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and out-of-order map-revalidation messages. |
+| ROS 2 Jazzy workspace | 12 packages checked and 91 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and map-revalidation timing. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -229,6 +229,41 @@ build reached the goal. One ran past the previous lease during revalidation,
 and the other reached no authorized frontier across two map revisions.
 
 [Repeat the PX4 map-change tests](simulation/README.md#verify-map-revalidation-during-follow)
+
+#### Timing the renewal stages
+
+The opt-in trace uses the isolated container's monotonic clock. For the
+two-core, 1 GiB warehouse profile at a 0.5× simulation target, the default
+100 ms CPU quota period produced 24 completed renewals across two runs.
+One flight reached the goal and landed. One stopped before arrival after
+its inputs or permission became unavailable.
+
+The four-core, 2 GiB reference flight passed and provided 21 renewals. Two
+additional flights kept the two-core, 1 GiB budget and used a 20 ms CPU
+quota period. Both stopped before reaching the goal. The trace recorded
+61 renewals and one denial across those runs.
+
+Each pair gives the median and maximum in milliseconds for completed
+renewals. Adapter diagnostic timings were available for 58 of the 61
+renewals at the 20 ms period.
+
+| Stage | Two cores, 100 ms period | Four cores, 100 ms period | Two cores, 20 ms period |
+| --- | ---: | ---: | ---: |
+| Map callback entry to decode complete | 7.21 / 73.01 | 7.30 / 12.53 | 20.31 / 45.30 |
+| First local trajectory check | 0.99 / 1.94 | 1.12 / 2.71 | 1.45 / 20.36 |
+| Independent clearance request to response observed by supervisor | 4.50 / 74.47 | 3.78 / 7.13 | 32.49 / 61.67 |
+| Map callback entry to renewed grant | 17.26 / 96.86 | 16.96 / 26.12 | 78.71 / 112.93 |
+| Grant publication to adapter binding diagnostic observed by probe | 1.77 / 80.10 | 1.48 / 4.60 | 17.16 / 38.55 |
+
+These are wall-clock intervals, including scheduling and transport. The
+largest observed spikes were in map receipt processing, the service round
+trip, and receipt of the adapter binding diagnostic. The first local geometry
+check consistently stayed below 2 ms in the two-core baseline.
+The shorter quota period increased median renewal latency in this sample.
+In the recorded denial, the planner withdrew its candidate while the
+supervisor still had about 99 ms on its previous steady-clock deadline.
+
+[Repeat with stage tracing enabled](simulation/README.md#profile-the-ros-service-under-resource-limits)
 
 ## Quick start
 

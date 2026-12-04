@@ -569,6 +569,25 @@ factor for `live-explore` while keeping the same sensors and map period.
 The runner records the target and the observed rate during the exploration
 attempt. The observed rate can differ from the target under load.
 
+For timing each stage of permission renewal, add `--trace-revalidation`.
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/warehouse-lease-timing --check live-explore --runs 2 --ros-cpus 2 --ros-memory-mib 1024 --trace-revalidation
+```
+
+Each completed attempt is written to `revalidation-timing.jsonl` in its run
+directory. It records map callback entry and decode completion, elapsed
+local checks, asynchronous clearance requests and replies, the previous
+lease's steady-clock deadline, and the publication of a new grant or denial.
+For successful renewals, `adapter_observed_ns` is the probe's receipt time
+of the adapter's binding diagnostic. The timestamps share the isolated
+container's monotonic clock. Service round trips include executor scheduling
+and transport. The trace is opt-in and does not change lease deadlines.
+
+Use `--ros-cpu-period-us 20000` with `--ros-cpus` to repeat the run with
+a 20 ms Linux quota period. The runner sets the quota to preserve the same
+average CPU budget and records the effective period in `summary.jsonl`.
+
 ### Replay recorded warehouse sensors without Gazebo
 
 Start the low-load warehouse profile with upper panoramic LiDAR and normal

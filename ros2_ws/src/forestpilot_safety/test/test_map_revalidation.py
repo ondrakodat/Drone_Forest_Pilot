@@ -1,9 +1,11 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 from forestpilot_interfaces.msg import NavigationPermission, SafetyStatus, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_safety.navigation import ClearanceWindow, NavigationGuard, Received
+from forestpilot_safety.revalidation_timing import RevalidationTiming
 
 
 def test_revalidation_is_bounded_by_the_already_issued_lease_on_both_clocks():
@@ -34,6 +36,7 @@ def test_waiting_for_new_clearance_produces_no_lease_extension():
 
 def test_clearance_retries_a_reply_from_a_server_still_on_the_previous_map():
     guard = NavigationGuard.__new__(NavigationGuard)
+    guard.timing = None
     guard.proof_age = 350_000_000
     guard.lease = 200_000_000
     guard.clearance = Mock()
@@ -71,6 +74,7 @@ def test_clearance_retries_a_reply_from_a_server_still_on_the_previous_map():
 
 def test_clearance_does_not_retry_absent_requested_or_newer_maps():
     guard = NavigationGuard.__new__(NavigationGuard)
+    guard.timing = None
     guard.proof_age = 350_000_000
     guard.lease = 200_000_000
     guard.clearance = Mock()
@@ -102,6 +106,7 @@ def test_stalled_clock_cannot_renew_or_rebind_an_existing_lease():
     safety.header.stamp.sec = 1
 
     guard = NavigationGuard.__new__(NavigationGuard)
+    guard.timing = None
     guard.allow_map_revalidation = True
     guard.last_grant = Received(lease, receipt)
     guard.lease = 200_000_000
@@ -128,3 +133,27 @@ def test_stalled_clock_cannot_renew_or_rebind_an_existing_lease():
     )
     assert guard.bound_candidate is None
     assert not guard.current_grant(candidate, issued, receipt + 200_000_000)
+
+
+def test_timing_keeps_requests_separate_and_flushes_a_superseded_revision(monkeypatch):
+    clock = iter((12, 14, 17, 18, 19, 20))
+    monkeypatch.setattr("forestpilot_safety.revalidation_timing.monotonic_ns", lambda: next(clock))
+    node = Mock()
+    trace = RevalidationTiming(node)
+    lease = NavigationPermission(trajectory_id=11, map_revision=17)
+    lease.header.stamp.sec = 1
+    lease.expires_at.sec, lease.expires_at.nanosec = 1, 200_000_000
+    trace.begin(18, Received(lease, 5), 10)
+    trace.local_check(13)
+    trace.request(15)
+    trace.reply()
+    trace.reply()
+    trace.request(18)
+    trace.begin(19, Received(lease, 5), 18)
+    trace.finish("renewed", published_at=23)
+    first, last = (json.loads(call.args[0].data) for call in node.create_publisher.return_value.publish.call_args_list)
+    assert first["outcome"] == "superseded" and first["map_revision"] == 18
+    assert first["map_decoded_ns"] == 12 and first["local_checks_ns"] == [1]
+    assert first["requests"] == [{"sent_ns": 15, "reply_ns": 17}, {"sent_ns": 18}]
+    assert first["previous_deadline_ns"] == 200_000_005
+    assert last["outcome"] == "renewed" and last["finished_ns"] == 23 and last["requests"] == []

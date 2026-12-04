@@ -3,7 +3,7 @@
 from copy import deepcopy
 from dataclasses import dataclass, fields
 from math import atan2, dist, hypot, isfinite, remainder, sqrt, tau
-from time import time_ns
+from time import monotonic_ns, time_ns
 
 from nav_msgs.msg import Odometry
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -21,6 +21,7 @@ from forestpilot_planning.candidate import validate_candidate
 from forestpilot_planning.local_motion import MotionLimits, brake, rotate, unit, validate_motion
 from forestpilot_safety.machine import SafetyMachine
 from forestpilot_safety.permission import permission_denial
+from forestpilot_safety.revalidation_timing import RevalidationTiming
 
 RESPONSE = {"hold": SafeResponseRequest.HOLD, "land": SafeResponseRequest.LAND}
 AUTONOMY_MODES = (VehicleState.MODE_HOLD, VehicleState.MODE_OFFBOARD)
@@ -117,6 +118,8 @@ class NavigationGuard:
         self.require_battery = node.declare_parameter("require_battery", False).value
         self.allow_handoff = node.declare_parameter("allow_handoff", False).value
         self.allow_map_revalidation = node.declare_parameter("allow_map_revalidation", False).value
+        trace = node.declare_parameter("trace_map_revalidation", False).value
+        self.timing = RevalidationTiming(node) if trace and self.allow_map_revalidation else None
         self.battery_seen = False
         self.last_armed = False
         self.latest_revision = self.latest_candidate = 0
@@ -169,6 +172,7 @@ class NavigationGuard:
         self.samples["battery"] = self.received(message)
 
     def receive_map(self, data):
+        received_at = monotonic_ns() if self.timing is not None and self.last_grant is not None else None
         try:
             msg = occupancy_message(data)
             if msg.revision <= self.latest_revision:
@@ -184,6 +188,8 @@ class NavigationGuard:
             self.map_error = str(error)
         else:
             self.map = self.received(snapshot)
+            if received_at is not None:
+                self.timing.begin(snapshot.revision, self.last_grant, received_at)
         if self.allow_map_revalidation and self.last_grant is not None:
             self.node.check()
 
@@ -346,6 +352,8 @@ class NavigationGuard:
             if steady_now - window.in_flight.steady >= self.proof_age:
                 window.reset(self.clearance)
             elif future.done():
+                if self.timing is not None and window is self.map_window:
+                    self.timing.reply()
                 window.proof = (Received(future.result(), steady_now)
                                 if not future.cancelled() and future.exception() is None else None)
                 window.in_flight = None
@@ -366,6 +374,8 @@ class NavigationGuard:
             now - stamp_ns(proof.value.checked_at), steady_now - proof.steady,
         ) >= self.proof_age - self.lease
         if refresh_due and window.in_flight is None and self.clearance.service_is_ready():
+            if self.timing is not None and window is self.map_window:
+                self.timing.request(monotonic_ns())
             future = self.clearance.call_async(CheckClearance.Request(candidate=candidate))
             window.in_flight = Received(future, steady_now)
             if window is self.map_window:
@@ -381,6 +391,8 @@ class NavigationGuard:
         if (window is self.map_window and window.in_flight is not None
                 and window.in_flight.value is completed and not completed.cancelled()
                 and completed.exception() is None):
+            if self.timing is not None:
+                self.timing.reply()
             self.node.check()
 
     def try_successor(self, candidate, snapshot, odometry, now, steady_now):
@@ -436,7 +448,10 @@ class NavigationGuard:
         revised = self.map_candidate
         planner = deepcopy(planner)
         planner.map_revision = snapshot.revision
+        started = monotonic_ns() if self.timing is not None else None
         reason = self.verify_trajectory(revised, snapshot, planner, odometry, now, executing=executing)
+        if started is not None:
+            self.timing.local_check(started)
         if reason:
             return candidate, None, reason
         proof, detail = self.independent_proof(revised, now, steady_now, self.map_window)
@@ -576,8 +591,17 @@ class NavigationGuard:
             expires_at=Time(nanoseconds=expires).to_msg(), detail=denial,
         )
         self.last_grant = Received(permission, steady_now) if permission.granted else None
+        published_at = monotonic_ns() if self.timing is not None else None
         self.permission.publish(permission)
         self.publish_response(safety, vehicle, active, steady_now)
+        if self.timing is not None and self.timing.sample is not None:
+            scope = self.timing.sample
+            if denial:
+                self.timing.finish("denied", denial, published_at=published_at)
+            elif (identity, revision) == (scope["trajectory_id"], scope["map_revision"]):
+                self.timing.finish("renewed", published_at=published_at)
+            else:
+                self.timing.finish("replaced", published_at=published_at)
 
     def publish_response(self, safety, vehicle, active, steady_now):
         state = safety.state

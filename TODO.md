@@ -967,6 +967,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Record warehouse sensor inputs and profile mapping and planning at a fixed playback rate without Gazebo.
 - [x] Reduce frontier reachability and visibility computation and compare complete search outputs against the original implementation.
 - [x] Exercise map, goal and independent clearance arriving out of order during lease renewal.
+- [x] Record per-revision timing from map receipt through independent clearance and adapter binding under CPU limits.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.

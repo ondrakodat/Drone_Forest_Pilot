@@ -26,7 +26,7 @@ from rclpy.time import Time
 from rclpy.task import Future
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import BatteryState, PointCloud2
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 from std_srvs.srv import Trigger
 
 from forestpilot_health.relay import SECOND_NS, stamp_ns
@@ -87,6 +87,12 @@ class Fixture:
         self.acknowledgements = []
         self.setpoints = []
         self.inhibited_at = None
+        self.revalidation_samples = None
+        self.revalidation_bindings = {}
+        if os.environ.get("FORESTPILOT_TRACE_REVALIDATION") == "true":
+            self.revalidation_samples = []
+            node.create_subscription(String, BASE + "safety/revalidation_timing",
+                                     lambda msg: self.revalidation_samples.append(json.loads(msg.data)), 10)
         self.revision = 100
         self.identity = 10
         self.plan = None
@@ -112,8 +118,15 @@ class Fixture:
         info = message.status[0]
         values = {item.key: item.value for item in info.values}
         self.events.append((values, info.message))
+        if self.revalidation_samples is not None and values.get("outcome") == "map_revalidated":
+            self.revalidation_bindings[int(values["request_id"])] = monotonic_ns()
         if values.get("outcome") == "inhibited":
             self.inhibited_at = monotonic_ns()
+
+    def report_revalidation_timings(self):
+        for sample in self.revalidation_samples or ():
+            sample["adapter_observed_ns"] = self.revalidation_bindings.get(sample["map_revision"])
+            print(f"REVALIDATION_TIMING: {json.dumps(sample)}", flush=True)
 
     def count(self, _):
         self.setpoints.append(monotonic_ns())
@@ -1674,7 +1687,11 @@ def main():
                        "live-obstacle": LiveExplorationFixture}.get(
                 args.check, Fixture,
             )
-            verify(fixture(node, gcs), args.offboard_pid, args.check)
+            probe = fixture(node, gcs)
+            try:
+                verify(probe, args.offboard_pid, args.check)
+            finally:
+                probe.report_revalidation_timings()
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

@@ -25,6 +25,7 @@ def read_resources(compose, environment):
     counters = dict(line.split() for line in counters)
     return {
         "cpu_limit": None if quota == "max" else int(quota) / int(period),
+        "cpu_period_us": int(period),
         "memory_limit_mib": None if memory_max == "max" else int(memory_max) / 2**20,
         "swap_limit_mib": None if swap_max == "max" else int(swap_max) / 2**20,
         "memory_peak_mib": round(int(memory_peak) / 2**20, 1),
@@ -43,6 +44,8 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
     cleanup_status = 0
     resources = None
     resource_error = None
+    trace_env = ["-e", "FORESTPILOT_TRACE_REVALIDATION=true"] if environment.get(
+        "FORESTPILOT_TRACE_REVALIDATION") == "true" else []
     with (directory / "check.log").open("w", encoding="utf-8") as log:
         try:
             status = subprocess.run(
@@ -52,7 +55,7 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
             if status == 0:
                 phase = "flight"
                 status = subprocess.run(
-                    [*compose, "exec", "-T", "ros", "bash", "/checks/ros-sitl.sh", "bash",
+                    [*compose, "exec", "-T", *trace_env, "ros", "bash", "/checks/ros-sitl.sh", "bash",
                      "/control-checks/sitl-control-check.sh", check],
                     cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=600,
                 ).returncode
@@ -95,6 +98,11 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
     if resource_error is not None:
         result["ros_resource_error"] = resource_error
     lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    prefix = "REVALIDATION_TIMING: "
+    timing_rows = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+    if timing_rows:
+        (directory / "revalidation-timing.jsonl").write_text("\n".join(timing_rows) + "\n", encoding="utf-8")
+        result["revalidation_attempts"] = len(timing_rows)
     if status:
         detail_lines = ((directory / "services.log").read_text(encoding="utf-8", errors="replace").splitlines()
                         if phase == "cleanup" else lines)
@@ -132,7 +140,9 @@ def main():
     parser.add_argument("--mapping-period", type=float, default=0.63, help="occupancy publication period in seconds")
     parser.add_argument("--sim-rate", type=float, help="Gazebo real-time factor target for live-explore (default: 0.5)")
     parser.add_argument("--ros-cpus", type=float, help="CPU quota for the ROS service in logical-core equivalents")
+    parser.add_argument("--ros-cpu-period-us", type=int, help="CPU quota period in microseconds (requires --ros-cpus)")
     parser.add_argument("--ros-memory-mib", type=int, help="ROS service memory limit in MiB, with swap disabled")
+    parser.add_argument("--trace-revalidation", action="store_true", help="record map-revalidation stage timings")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
@@ -149,13 +159,22 @@ def main():
         sim_rate = 0.5
     if args.ros_cpus is not None and (not isfinite(args.ros_cpus) or args.ros_cpus <= 0):
         parser.error("--ros-cpus must be finite and positive")
+    cpu_quota = None
+    if args.ros_cpu_period_us is not None:
+        if args.ros_cpus is None or args.ros_cpu_period_us <= 0:
+            parser.error("--ros-cpu-period-us must be positive and requires --ros-cpus")
+        cpu_quota = round(args.ros_cpus * args.ros_cpu_period_us)
+        if cpu_quota <= 0:
+            parser.error("the requested CPU quota must round to at least one microsecond")
     if args.ros_memory_mib is not None and args.ros_memory_mib <= 0:
         parser.error("--ros-memory-mib must be positive")
     output = args.output.resolve()
     output.mkdir(parents=True)
     override = output / "compose.json"
     ros = {"image": args.image}
-    if args.ros_cpus is not None:
+    if cpu_quota is not None:
+        ros.update(cpu_period=args.ros_cpu_period_us, cpu_quota=cpu_quota)
+    elif args.ros_cpus is not None:
         ros["cpus"] = args.ros_cpus
     if args.ros_memory_mib is not None:
         memory = f"{args.ros_memory_mib}m"
@@ -178,6 +197,7 @@ def main():
         "FORESTPILOT_SITL_COMPACT_RGB": str(int(not prepared and not low_load)),
         "FORESTPILOT_FOLLOW_TARGET_ID": "0",
         "FORESTPILOT_SITL_OFFBOARD": "0",
+        "FORESTPILOT_TRACE_REVALIDATION": "true" if args.trace_revalidation else "false",
     }
 
     passed = 0
