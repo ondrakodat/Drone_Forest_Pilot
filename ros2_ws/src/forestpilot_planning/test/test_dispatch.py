@@ -1,4 +1,5 @@
 from functools import partial
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -6,7 +7,7 @@ import pytest
 from nav_msgs.msg import Odometry, Path
 from rclpy.time import Time
 
-from forestpilot_interfaces.msg import ExplorationTarget, OccupancyGrid3D, OccupancyVoxel
+from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, OccupancyGrid3D, OccupancyVoxel
 from forestpilot_interfaces.msg import NavigationPermission, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_planning.node import PathPlanner, PublishedPlan, pose_message
 
@@ -88,6 +89,76 @@ def test_newer_goal_can_wait_for_its_map_only_for_the_active_target():
         PathPlanner.inputs(planner, 0, 0)
 
 
+def test_lease_rejection_records_the_planner_clocks_and_observed_permission():
+    lease = NavigationPermission(trajectory_id=11, map_revision=18, detail="planner report is stale")
+    lease.header.stamp.sec, lease.expires_at.sec = 1, 2
+    candidate = TrajectoryCandidate(trajectory_id=11, map_revision=17)
+    candidate.expires_at.sec = 2
+    planner = SimpleNamespace(lease_rejections=Mock(), permission=(lease, 5_000_000_000), frame="odom",
+                              goal=(ExplorationTarget(target_id=7, map_revision=19), 0))
+    with pytest.raises(ValueError, match="no live lease"):
+        PathPlanner.reject_missing_lease(planner, candidate, 19, 990_000_000, 5_010_000_000)
+    record = json.loads(planner.lease_rejections.publish.call_args.args[0].data)
+    assert (record["candidate_revision"], record["map_revision"], record["goal_revision"]) == (17, 19, 19)
+    assert record["permission"]["issued_ros_ns"] - record["ros_now_ns"] == 10_000_000
+    assert record["steady_now_ns"] - record["permission"]["received_steady_ns"] == 10_000_000
+    assert record["permission"]["detail"] == "planner report is stale"
+
+
+def health_report(stamp, state=InputStatus.VALID):
+    time = Time(nanoseconds=stamp).to_msg()
+    report = InputStatus(input_name="localization", state=state, last_valid_stamp=time)
+    report.header.stamp = time
+    return report
+
+
+@pytest.fixture
+def health_planner():
+    clock = SimpleNamespace(nanoseconds=1_040_000_000)
+    steady = SimpleNamespace(nanoseconds=5_040_000_000)
+    pose = Odometry()
+    goal = ExplorationTarget(target_id=7)
+    pose.header.stamp = goal.goal.header.stamp = Time(nanoseconds=clock.nanoseconds).to_msg()
+    planner = SimpleNamespace(
+        health=None, pending_health=None, get_clock=lambda: SimpleNamespace(now=lambda: clock),
+        steady=SimpleNamespace(now=lambda: steady), max_age=50_000_000, goal_max_age=50_000_000,
+        map=(SimpleNamespace(stamp=clock.nanoseconds), steady.nanoseconds),
+        odometry=(pose, steady.nanoseconds), goal=(goal, steady.nanoseconds),
+    )
+    planner.activate_health = partial(PathPlanner.activate_health, planner)
+    return planner, clock, steady
+
+
+def test_future_health_waits_for_the_clock_without_extending_the_older_report(health_planner):
+    planner, clock, steady = health_planner
+    old = health_report(1_000_000_000)
+    future = health_report(1_080_000_000)
+    PathPlanner.receive_health(planner, old)
+    PathPlanner.receive_health(planner, future)
+    PathPlanner.require_fresh(planner, clock.nanoseconds, steady.nanoseconds)
+    assert planner.health[0] == old
+
+    clock.nanoseconds, steady.nanoseconds = 1_060_000_000, 5_060_000_000
+    with pytest.raises(ValueError, match="localization report is stale"):
+        PathPlanner.require_fresh(planner, clock.nanoseconds, steady.nanoseconds)
+
+    clock.nanoseconds, steady.nanoseconds = 1_080_000_000, 5_080_000_000
+    PathPlanner.require_fresh(planner, clock.nanoseconds, steady.nanoseconds)
+    assert planner.health == (future, 5_040_000_000) and planner.pending_health is None
+
+
+def test_invalid_health_revokes_the_previous_and_queued_healthy_reports(health_planner):
+    planner, clock, steady = health_planner
+    PathPlanner.receive_health(planner, health_report(1_040_000_000))
+    PathPlanner.receive_health(planner, health_report(1_060_000_000))
+    invalid = health_report(1_040_000_000, InputStatus.INVALID)
+    PathPlanner.receive_health(planner, invalid)
+    clock.nanoseconds, steady.nanoseconds = 1_060_000_000, 5_060_000_000
+    with pytest.raises(ValueError, match="localization health is invalid"):
+        PathPlanner.require_fresh(planner, clock.nanoseconds, steady.nanoseconds)
+    assert planner.health[0] == invalid and planner.pending_health is None
+
+
 @pytest.mark.parametrize("map_revision", [2, 4])
 def test_active_plan_keeps_a_newer_lease_when_map_and_goal_arrive_out_of_order(map_revision):
     now = Time(nanoseconds=1_100_000_000)
@@ -106,9 +177,10 @@ def test_active_plan_keeps_a_newer_lease_when_map_and_goal_arrive_out_of_order(m
     planner = SimpleNamespace(
         frame="odom", pending_plan=None, current_plan=PublishedPlan(candidate, Path(), 7, "route", 0, 0),
         permission=(permission, steady), allow_map_revalidation=True, in_vehicle_mode=Mock(return_value=True),
-        goal=(ExplorationTarget(target_id=7, map_revision=3), steady), report=Mock(),
+        goal=(ExplorationTarget(target_id=7, map_revision=3), steady), report=Mock(), lease_rejections=None,
     )
     planner.live_lease = partial(PathPlanner.live_lease, planner)
+    planner.reject_missing_lease = partial(PathPlanner.reject_missing_lease, planner)
     snapshot = SimpleNamespace(revision=map_revision)
     args = snapshot, 7, start, target, orientation, (0., 0., 0.)
     assert PathPlanner.handoff_start(planner, *args, now, steady) is None

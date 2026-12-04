@@ -133,6 +133,7 @@ if [[ $check == planner-* || $check == live-envelope ]]; then
         -r exploration/target:=follow/target -r vehicle/state:=/forestpilot/vehicle/state \
         -p "max_age_sec:=$fixture_age" -p goal_max_age_sec:=0.35 -p allow_detour:=false -p "allow_handoff:=$handoff" \
         -p horizon_m:=0.30 -p handoff_settle_sec:=2.5 -p "allow_map_revalidation:=$revalidate" \
+        -p "trace_map_revalidation:=${FORESTPILOT_TRACE_REVALIDATION:-false}" \
         >"$logs/planner.log" 2>&1 &
     pids+=("$!")
 fi
@@ -156,7 +157,8 @@ if [[ $frontier_check == true ]]; then
     "$planning/path_planner" "${shared[@]}" "${odometry[@]}" "${localization[@]}" "${map_remap[@]}" \
         -r vehicle/state:=/forestpilot/vehicle/state -p "max_age_sec:=$fixture_age" \
         -p horizon_m:=0.65 -p handoff_settle_sec:=2.5 -p "allow_handoff:=$handoff" \
-        -p "allow_map_revalidation:=$revalidate" >"$logs/planner.log" 2>&1 &
+        -p "allow_map_revalidation:=$revalidate" -p "trace_map_revalidation:=${FORESTPILOT_TRACE_REVALIDATION:-false}" \
+        >"$logs/planner.log" 2>&1 &
     pids+=("$!")
 fi
 

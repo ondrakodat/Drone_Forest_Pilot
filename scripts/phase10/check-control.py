@@ -89,10 +89,13 @@ class Fixture:
         self.inhibited_at = None
         self.revalidation_samples = None
         self.revalidation_bindings = {}
+        self.planner_lease_rejections = []
         if os.environ.get("FORESTPILOT_TRACE_REVALIDATION") == "true":
             self.revalidation_samples = []
             node.create_subscription(String, BASE + "safety/revalidation_timing",
                                      lambda msg: self.revalidation_samples.append(json.loads(msg.data)), 10)
+            node.create_subscription(String, BASE + "planning/lease_rejections",
+                                     lambda msg: self.planner_lease_rejections.append(msg.data), 10)
         self.revision = 100
         self.identity = 10
         self.plan = None
@@ -127,6 +130,8 @@ class Fixture:
         for sample in self.revalidation_samples or ():
             sample["adapter_observed_ns"] = self.revalidation_bindings.get(sample["map_revision"])
             print(f"REVALIDATION_TIMING: {json.dumps(sample)}", flush=True)
+        for sample in self.planner_lease_rejections:
+            print(f"PLANNER_LEASE_REJECTION: {sample}", flush=True)
 
     def count(self, _):
         self.setpoints.append(monotonic_ns())

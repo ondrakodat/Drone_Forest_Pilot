@@ -968,6 +968,8 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Reduce frontier reachability and visibility computation and compare complete search outputs against the original implementation.
 - [x] Exercise map, goal and independent clearance arriving out of order during lease renewal.
 - [x] Record per-revision timing from map receipt through independent clearance and adapter binding under CPU limits.
+- [x] Capture the permission and clocks observed by the planner when it rejects map revalidation.
+- [x] Retain fresh localization evidence while a newer healthy report waits for the planner's ROS clock.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.

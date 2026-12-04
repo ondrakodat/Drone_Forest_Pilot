@@ -98,11 +98,14 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
     if resource_error is not None:
         result["ros_resource_error"] = resource_error
     lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
-    prefix = "REVALIDATION_TIMING: "
-    timing_rows = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
-    if timing_rows:
-        (directory / "revalidation-timing.jsonl").write_text("\n".join(timing_rows) + "\n", encoding="utf-8")
-        result["revalidation_attempts"] = len(timing_rows)
+    for prefix, filename, count in (
+        ("REVALIDATION_TIMING: ", "revalidation-timing.jsonl", "revalidation_attempts"),
+        ("PLANNER_LEASE_REJECTION: ", "planner-lease-rejections.jsonl", "planner_lease_rejections"),
+    ):
+        rows = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+        if rows:
+            (directory / filename).write_text("\n".join(rows) + "\n", encoding="utf-8")
+            result[count] = len(rows)
     if status:
         detail_lines = ((directory / "services.log").read_text(encoding="utf-8", errors="replace").splitlines()
                         if phase == "cleanup" else lines)

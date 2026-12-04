@@ -584,6 +584,12 @@ of the adapter's binding diagnostic. The timestamps share the isolated
 container's monotonic clock. Service round trips include executor scheduling
 and transport. The trace is opt-in and does not change lease deadlines.
 
+If the planner rejects a trajectory during a map change, the runner also
+writes `planner-lease-rejections.jsonl`. Each entry records the planner's
+candidate, map and goal revisions, its clocks, and the last permission it
+received, including the supervisor's denial reason if present. Compare
+`steady_now_ns` with the supervisor trace on the same container clock.
+
 Use `--ros-cpu-period-us 20000` with `--ros-cpus` to repeat the run with
 a 20 ms Linux quota period. The runner sets the quota to preserve the same
 average CPU budget and records the effective period in `summary.jsonl`.

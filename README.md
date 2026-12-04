@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 91 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and map-revalidation timing. |
+| ROS 2 Jazzy workspace | 12 packages checked and 94 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and localization report ordering. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -264,6 +264,27 @@ In the recorded denial, the planner withdrew its candidate while the
 supervisor still had about 99 ms on its previous steady-clock deadline.
 
 [Repeat with stage tracing enabled](simulation/README.md#profile-the-ros-service-under-resource-limits)
+
+#### Planner-side permission and localization timestamps
+
+With planner tracing enabled, a rejected trajectory records the last
+permission received by the planner alongside its local clocks and revisions.
+In four warehouse runs with two logical-core equivalents, 1 GiB and a 20 ms
+CPU quota period, one flight completed. The three recorded lease rejections
+all followed an explicit denial and concerned trajectories other than the
+one selected for flight. The one rejection with a captured reason reported
+a candidate or map revision mismatch. A separate stop during motion followed
+the planner rejecting the timestamp of a localization report.
+
+A healthy localization report with timestamps ahead of the planner's ROS
+clock is now held until the clock reaches them. The previous report remains
+usable while its original freshness checks pass. An invalid report clears
+the queued update immediately. Regression tests exercise future timestamps,
+expiry of the previous report, and invalidation while an update is queued.
+The updated build passed one warehouse flight with four logical-core
+equivalents and 2 GiB. Neither of the two repeats with two cores, 1 GiB and
+a 20 ms period reached the goal. The planner's recorded lease rejections
+on the updated build again concerned other trajectories.
 
 ## Quick start
 

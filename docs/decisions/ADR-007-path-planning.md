@@ -48,6 +48,11 @@ and fit a bounded amount of observed space.
   grants a live lease for that trajectory on a newer revision, the planner
   can record the granted revision even when it skipped that occupancy sample.
   A successor still requires a matching local map, goal, and live lease.
+- A valid localization report can arrive before the planner's ROS clock
+  reaches its timestamps. Keep it pending until both timestamps become
+  current. Continue using the prior report only while its original freshness
+  checks pass. An invalid report immediately supersedes earlier reports and
+  clears any pending update.
 
 ## Consequences
 

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
+import json
 from math import asin, dist, hypot, isfinite, sqrt
 from time import time_ns
 
@@ -12,7 +13,7 @@ from rclpy.clock import Clock, ClockType, JumpThreshold
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 
 from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, seconds_parameter, stamp_ns
 from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, NavigationPermission, NavigationStatus
@@ -28,6 +29,10 @@ from forestpilot_planning.local_motion import stationary_windows
 
 def xyz(vector):
     return vector.x, vector.y, vector.z
+
+
+def health_stamp(report):
+    return max(stamp_ns(report.header.stamp), stamp_ns(report.last_valid_stamp))
 
 
 def rotation(quaternion):
@@ -98,6 +103,9 @@ class PathPlanner(Node):
         self.allow_detour = self.declare_parameter("allow_detour", True).value
         self.allow_handoff = self.declare_parameter("allow_handoff", False).value
         self.allow_map_revalidation = self.declare_parameter("allow_map_revalidation", False).value
+        trace = self.declare_parameter("trace_map_revalidation", False).value
+        self.lease_rejections = (self.create_publisher(String, "planning/lease_rejections", 10)
+                                 if trace and self.allow_handoff and self.allow_map_revalidation else None)
         if self.allow_handoff:
             self.priming_ns = round(seconds_parameter(self, "handoff_priming_sec", 2.2) * SECOND_NS)
             self.settle_ns = round(seconds_parameter(self, "handoff_settle_sec", 2.0) * SECOND_NS)
@@ -106,6 +114,7 @@ class PathPlanner(Node):
         self.refresh = round(seconds_parameter(self, "refresh_period_sec", 0.4) * SECOND_NS)
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.map = self.odometry = self.health = self.goal = None
+        self.pending_health = None
         self.last_revision = self.trajectory_id = self.last_plan_at = 0
         self.last_request = self.last_status = None
         self.last_dispatch = None
@@ -132,6 +141,7 @@ class PathPlanner(Node):
 
     def reset_epoch(self, _):
         self.map = self.odometry = self.health = self.goal = None
+        self.pending_health = None
         self.permission = self.vehicle = None
         self.last_request = None
         self.last_dispatch = None
@@ -161,8 +171,21 @@ class PathPlanner(Node):
         self.odometry = msg, self.steady.now().nanoseconds
 
     def receive_health(self, msg):
-        if msg.input_name == "localization":
-            self.health = msg, self.steady.now().nanoseconds
+        if msg.input_name != "localization":
+            return
+        ros_now = self.get_clock().now().nanoseconds
+        self.activate_health(ros_now)
+        received = msg, self.steady.now().nanoseconds
+        if (msg.state == InputStatus.VALID and stamp_ns(msg.header.stamp) > 0
+                and stamp_ns(msg.last_valid_stamp) > 0 and health_stamp(msg) > ros_now):
+            self.pending_health = received
+        else:
+            self.health = received
+            self.pending_health = None
+
+    def activate_health(self, ros_now):
+        if self.pending_health is not None and health_stamp(self.pending_health[0]) <= ros_now:
+            self.health, self.pending_health = self.pending_health, None
 
     def receive_permission(self, msg):
         stamp = stamp_ns(msg.header.stamp)
@@ -200,6 +223,7 @@ class PathPlanner(Node):
         self.update_timer.reset()
 
     def require_fresh(self, ros_now, steady_now):
+        self.activate_health(ros_now)
         for item, name in ((self.map, "map"), (self.odometry, "odometry"),
                            (self.health, "localization report"), (self.goal, "goal")):
             if item is None:
@@ -212,8 +236,10 @@ class PathPlanner(Node):
             else:
                 stamp = stamp_ns(value.header.stamp)
             age = self.goal_max_age if name == "goal" else self.max_age
-            if not (0 < stamp <= ros_now and ros_now - stamp <= age and steady_now - receipt <= age):
-                raise ValueError(f"{name} is stale or future-dated")
+            if stamp > ros_now:
+                raise ValueError(f"{name} is future-dated")
+            if not (0 < stamp and ros_now - stamp <= age and steady_now - receipt <= age):
+                raise ValueError(f"{name} is stale or missing its timestamp")
         health = self.health[0]
         last_valid = stamp_ns(health.last_valid_stamp)
         if health.state != InputStatus.VALID or not 0 < last_valid <= ros_now <= last_valid + self.max_age:
@@ -279,6 +305,25 @@ class PathPlanner(Node):
                 and now < stamp_ns(lease.expires_at) <= stamp_ns(candidate.expires_at)
                 and 0 <= steady_now - received < 250_000_000)
 
+    def reject_missing_lease(self, candidate, revision, now, steady_now):
+        if self.lease_rejections is not None:
+            observed = None
+            if self.permission is not None:
+                lease, received = self.permission
+                observed = {
+                    "trajectory_id": lease.trajectory_id, "map_revision": lease.map_revision,
+                    "granted": lease.granted, "detail": lease.detail, "frame": lease.header.frame_id,
+                    "issued_ros_ns": stamp_ns(lease.header.stamp), "expires_ros_ns": stamp_ns(lease.expires_at),
+                    "received_steady_ns": received,
+                }
+            self.lease_rejections.publish(String(data=json.dumps({
+                "trajectory_id": candidate.trajectory_id, "candidate_revision": candidate.map_revision,
+                "candidate_expires_ros_ns": stamp_ns(candidate.expires_at), "map_revision": revision,
+                "goal_revision": self.goal[0].map_revision, "frame": self.frame,
+                "ros_now_ns": now, "steady_now_ns": steady_now, "permission": observed,
+            })))
+        raise ValueError("current trajectory has no live lease during map revalidation")
+
     def in_vehicle_mode(self, now, steady_now, *modes):
         if self.vehicle is None:
             return False
@@ -315,11 +360,11 @@ class PathPlanner(Node):
                 # The planner can skip a revision or see the map after its lease.
                 granted_revision = self.permission[0].map_revision if self.permission is not None else 0
                 if granted_revision <= candidate.map_revision:
-                    raise ValueError("current trajectory has no live lease during map revalidation")
+                    self.reject_missing_lease(candidate, snapshot.revision, now.nanoseconds, steady_now)
                 rebound = deepcopy(candidate)
                 rebound.map_revision = granted_revision
                 if not self.live_lease(rebound, now.nanoseconds, steady_now):
-                    raise ValueError("current trajectory has no live lease during map revalidation")
+                    self.reject_missing_lease(candidate, snapshot.revision, now.nanoseconds, steady_now)
                 candidate = rebound
                 self.current_plan = plan = replace(plan, candidate=candidate)
 
