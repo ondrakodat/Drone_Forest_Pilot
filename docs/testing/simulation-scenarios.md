@@ -42,6 +42,16 @@ positions. The runner exercises the course from its prepared map.
 [Course coordinates and checkpoints](../../simulation/scenarios/flight_course.json) ·
 [Run the course](../../simulation/README.md#fly-the-prepared-test-course)
 
+## Prepared forest routes
+
+`forest_slalom` curves around a clearing and turns back toward the
+start area. `forest_switchback` climbs toward the east side of a second
+forest layout and turns southwest around its tree line. Both use a
+prepared 0.40 m voxel grid. The grid encloses each trunk and angled
+branch conservatively using the same geometry that generates the Gazebo
+collision shapes.
+[Run the forest routes](../../simulation/README.md#fly-the-prepared-forest-routes)
+
 ## Fault scenarios
 
 | Scenario | Expected check |

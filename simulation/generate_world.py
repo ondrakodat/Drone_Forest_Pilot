@@ -2,9 +2,11 @@
 
 import argparse
 import json
-from math import cos, pi, sin
+from math import pi
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+from tree_geometry import branches
 
 SCENARIOS = Path(__file__).with_name("scenarios")
 WORLD_SYSTEMS = {
@@ -61,13 +63,10 @@ def add_tree(world, index, x, y, radius, height):
         link, "trunk", "cylinder", {"radius": radius, "length": height},
         (0, 0, height / 2, 0, 0, 0), "0.29 0.17 0.1 1",
     )
-    for level, fraction in enumerate((0.55, 0.77), start=1):
-        length = 0.85 + radius * (3 - level)
-        yaw = index * 2.4 + (level - 1) * 2.0
-        width = radius * 0.65
+    for level, (center, size, pitch, yaw) in enumerate(branches(index, radius, height), start=1):
         solid(
-            link, f"branch_{level}", "box", {"size": vector(length, width, width)},
-            (0.44 * length * cos(yaw), 0.44 * length * sin(yaw), height * fraction, 0, -0.3, yaw),
+            link, f"branch_{level}", "box", {"size": vector(*size)},
+            (*center, 0, pitch, yaw),
             "0.37 0.22 0.12 1",
         )
 

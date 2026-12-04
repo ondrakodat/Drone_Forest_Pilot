@@ -110,11 +110,15 @@ follow_id=${FORESTPILOT_FOLLOW_TARGET_ID:-0}
 navigation=true
 perception=true
 mapping=true
-if [[ $FOREST_SCENARIO == flight_course ]]; then
+prepared=false
+case "$FOREST_SCENARIO" in
+    flight_course|forest_slalom|forest_switchback) prepared=true ;;
+esac
+if [[ $prepared == true ]]; then
     perception=false
     mapping=false
 fi
-if [[ ${FORESTPILOT_SITL_SENSOR_ONLY:-0} == 1 || $FOREST_SCENARIO == flight_course ]]; then
+if [[ ${FORESTPILOT_SITL_SENSOR_ONLY:-0} == 1 || $prepared == true ]]; then
     if [[ $follow_id != 0 || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
         echo "Sensor-only SITL requires follow and normal Offboard to be disabled." >&2
         exit 1

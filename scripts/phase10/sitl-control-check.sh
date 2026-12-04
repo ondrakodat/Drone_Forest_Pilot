@@ -7,8 +7,10 @@ expected_scenario=open
 case "$check" in
     live-*) expected_scenario=warehouse ;;
     course-*) expected_scenario=flight_course ;;
+    forest-slalom) expected_scenario=forest_slalom ;;
+    forest-switchback) expected_scenario=forest_switchback ;;
 esac
-if [[ $scenario != "$expected_scenario" && ( $check == course-* || $scenario != open ) ]] ||
+if [[ $scenario != "$expected_scenario" && ( $check == course-* || $check == forest-* || $scenario != open ) ]] ||
    [[ ${GZ_IP:-} != 127.0.0.1 ||
       ${ROS_AUTOMATIC_DISCOVERY_RANGE:-} != LOCALHOST || ${FORESTPILOT_SITL_OFFBOARD:-0} != 0 ]]; then
     echo "Run inside the isolated Compose service with normal Offboard disabled and the required scenario." >&2
@@ -44,6 +46,7 @@ battery_age=10.0
 clearance_remap=()
 command_remap=()
 map_remap=()
+velocity_feedforward=false
 navigation_inputs='[imu]'
 frontier_check=false
 if [[ $check == live-explore || $check == live-obstacle ]]; then
@@ -62,7 +65,7 @@ if [[ $check == planner-revalidate || $check == pending-map || $check == priming
     revalidate=true
     report_period=0.05
 fi
-if [[ $check == course-* ]]; then
+if [[ $check == course-* || $check == forest-* ]]; then
     report_period=0.05
 fi
 if [[ $check == pending-map ]]; then
@@ -81,6 +84,9 @@ candidate_age=$fixture_age
 if [[ $frontier_check == true ]]; then
     candidate_age=30.0
 fi
+if [[ $check == forest-* ]]; then
+    velocity_feedforward=true
+fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" "${map_remap[@]}" \
     -r health/imu:=/forestpilot/health/imu \
@@ -97,7 +103,7 @@ pids+=("$!")
     -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" "${command_remap[@]}" -p "allow_handoff:=$handoff" \
-    -p "allow_map_revalidation:=$revalidate" >"$logs/offboard.log" 2>&1 &
+    -p "allow_map_revalidation:=$revalidate" -p "velocity_feedforward:=$velocity_feedforward" >"$logs/offboard.log" 2>&1 &
 offboard=$!
 pids+=("$offboard")
 
@@ -153,7 +159,7 @@ if [[ $frontier_check == true ]]; then
     pids+=("$!")
 fi
 
-if ! python3 /control-checks/check-control.py "$check" --offboard-pid "$offboard"; then
+if ! PYTHONPATH="/simulation:${PYTHONPATH:-}" python3 /control-checks/check-control.py "$check" --offboard-pid "$offboard"; then
     tail -n 40 "$logs"/*.log
     exit 1
 fi

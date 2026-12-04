@@ -6,19 +6,31 @@ from math import ceil, floor
 from pathlib import Path
 
 SPATIAL_CHECKS = ("course-climb", "course-descend", "course-under", "course-blocked", "course-chain")
-COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west")
+FOREST_CHECKS = ("forest-slalom", "forest-switchback")
+COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west", *FOREST_CHECKS)
+TRACED_CHECKS = ("course-chain", *FOREST_CHECKS)
 
 
-def load_course(path=Path("/flight-course.json")):
-    return json.loads(path.read_text(encoding="utf-8"))["flight_course"]
+def scenario_for(check):
+    return check.replace("-", "_") if check in FOREST_CHECKS else "flight_course"
+
+
+def load_course(path=None, *, scenario="flight_course"):
+    if path is None:
+        filename = "flight_course.json" if scenario == "flight_course" else "prepared_forest.json"
+        path = Path("/simulation/scenarios") / filename
+    return json.loads(path.read_text(encoding="utf-8"))[scenario]
 
 
 def occupied_cells(layout):
     grid = layout["test_map"]
     origin, size, resolution = grid["origin"], grid["size"], grid["resolution"]
-    if layout["trees"]:
-        raise ValueError("the prepared course only supports axis-aligned boxes")
     boxes = list(layout.get("elevated_boxes", ()))
+    if layout["trees"]:
+        from tree_geometry import tree_bounds
+
+        for index, tree in enumerate(layout["trees"], start=1):
+            boxes.extend({"center": center, "size": size} for center, size in tree_bounds(index, *tree))
     for x, y, length, width, height, yaw in layout["obstacles"]:
         if yaw != 0:
             raise ValueError("the prepared course only supports axis-aligned boxes")

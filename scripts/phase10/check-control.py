@@ -5,7 +5,7 @@ from collections import Counter, deque
 from copy import deepcopy
 from itertools import product
 import json
-from math import atan2, ceil, cos, dist, floor, hypot, sin
+from math import atan2, ceil, cos, dist, floor, hypot, remainder, sin, tau
 import os
 import signal
 import socket
@@ -40,7 +40,8 @@ from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
 from forestpilot_sensors.points import read_xyz
-from prepared_course import COURSE_CHECKS, endpoint, load_course, occupancy_message as course_occupancy
+from prepared_course import COURSE_CHECKS, FOREST_CHECKS, endpoint, load_course, scenario_for
+from prepared_course import occupancy_message as course_occupancy
 
 BASE = "/forestpilot/verification/"
 FOLLOW = "/forestpilot/follow_check/"
@@ -386,20 +387,26 @@ def timed_candidate(identity, revision, header, points):
     )
 
 
-def stationary_leg(location, rotation, target, settle_ns, *, priming_ns=2_200_000_000, limits=None):
+def orientation_yaw(q):
+    return atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+def stationary_leg(location, rotation, target, settle_ns, *, priming_ns=2_200_000_000, limits=None,
+                   target_rotation=None):
     zero = (0.0, 0.0, 0.0)
     first = Sample(0, location, rotation, zero, zero)
     # Leave time for PX4 to receive a continuous heartbeat and confirm Offboard.
     hold = Sample(priming_ns, location, rotation, zero, zero)
-    motion = rest_to_rest(hold, target, rotation, MotionLimits() if limits is None else limits, slots=100)
-    settle = Sample(motion[-1].elapsed_ns + settle_ns, target, rotation, zero, zero)
+    desired = rotation if target_rotation is None else target_rotation
+    motion = rest_to_rest(hold, target, desired, MotionLimits() if limits is None else limits, slots=100)
+    settle = Sample(motion[-1].elapsed_ns + settle_ns, target, motion[-1].orientation, zero, zero)
     return [trajectory_point(sample) for sample in (first, hold, *motion, settle)]
 
 
 class CourseFixture(Fixture):
     def __init__(self, node, gcs):
         super().__init__(node, gcs)
-        self.layout = load_course()
+        self.layout = load_course(scenario=os.environ["FOREST_SCENARIO"])
         self.revision += 1
         self.prepared_map = course_occupancy(self.layout, self.revision)
         self.clearance = node.create_client(CheckClearance, BASE + "safety/check_clearance")
@@ -487,6 +494,13 @@ class CourseChainFixture(CourseFixture):
         self.trace_origin = None
         self.trace = []
         self.course_limits = MotionLimits(max_speed_mps=0.3, max_acceleration_mps2=0.4)
+        self.checkpoint_tolerance = 0.14
+        self.heading_tolerance = None
+        self.minimum_path_distance = 0.0
+        self.observed_headings = []
+
+    def leg_rotation(self, origin, target, rotation):
+        return rotation
 
     def tick(self):
         super().tick()
@@ -502,26 +516,34 @@ class CourseChainFixture(CourseFixture):
         direction = 1 if dz > 0 else -1
         vertical_remaining = (target[2] - measured_start[2]) * direction
         minimum_height_change = max(0.04, 0.5 * vertical_remaining)
+        desired_heading = orientation_yaw(self.plan.points[-1].pose.orientation)
 
         def reached():
             odometry = self.data["odometry"]
             position = xyz(odometry.pose.pose.position)
             if self.inhibited_at is not None:
-                raise RuntimeError(f"course-chain lost permission at {position} before {target}")
+                raise RuntimeError(f"trajectory permission expired at {position} before {target}")
             x, y, z = (axis - start for axis, start in zip(position, measured_start))
             advanced = (x * dx + y * dy >= 0.6 * (dx ** 2 + dy ** 2)
                         and (dz == 0 or z * direction >= minimum_height_change))
+            heading = orientation_yaw(odometry.pose.pose.orientation)
+            aligned = (self.heading_tolerance is None
+                       or abs(remainder(heading - desired_heading, tau)) <= self.heading_tolerance)
             if (self.mode(OFFBOARD) and stamp_ns(odometry.header.stamp) >= motion_finished
-                    and advanced and dist(position, target) <= 0.14 and self.stationary()):
+                    and advanced and aligned and dist(position, target) <= self.checkpoint_tolerance
+                    and self.stationary()):
+                self.observed_headings.append(round(heading, 3))
                 return position
             return None
 
-        return self.wait(reached, f"PX4 did not settle at the 3D checkpoint {target}", timeout=8)
+        motion_left = (motion_finished - stamp_ns(self.header().stamp)) / SECOND_NS
+        return self.wait(reached, f"PX4 did not settle at the 3D checkpoint {target}",
+                         timeout=max(8, motion_left + 5))
 
     def stage_leg(self, origin, rotation, target):
         self.identity += 1
         points = stationary_leg(origin, rotation, target, 4 * SECOND_NS, priming_ns=450_000_000,
-                                limits=self.course_limits)
+                                limits=self.course_limits, target_rotation=self.leg_rotation(origin, target, rotation))
         candidate = timed_candidate(self.identity, self.revision, self.header(), points)
         self.successors.publish(candidate)
         return candidate
@@ -549,16 +571,20 @@ class CourseChainFixture(CourseFixture):
                 ],
                 "handoffs_ms": handoffs_ms,
                 "net_displacement_m": round(dist(start, observed[-1]), 3) if observed else 0.0,
+                "checkpoint_distance_m": round(sum(dist(a, b) for a, b in zip([start, *observed], observed)), 3),
+                "observed_headings_rad": self.observed_headings,
                 "odometry": self.trace,
             }
             print("COURSE_CHAIN: " + json.dumps(report), flush=True)
-        print(f"PASS: four 3D legs with three handoffs moved {report['net_displacement_m']:.3f} m in Offboard",
+        print(f"PASS: {len(route)} 3D legs covered {report['checkpoint_distance_m']:.3f} m "
+              f"between measured checkpoints with {len(handoffs_ms)} in-flight handoffs",
               flush=True)
 
     def traverse(self, start, route, rotation, observed, handoffs_ms):
         header = self.header()
         self.publish_course_map(header)
-        self.play(stationary_leg(start, rotation, route[0], 4 * SECOND_NS, limits=self.course_limits), header)
+        self.play(stationary_leg(start, rotation, route[0], 4 * SECOND_NS, limits=self.course_limits,
+                                 target_rotation=self.leg_rotation(start, route[0], rotation)), header)
         self.trace_origin = stamp_ns(header.stamp)
         self.enter()
         modes_since = len(self.mode_changes)
@@ -566,7 +592,8 @@ class CourseChainFixture(CourseFixture):
 
         # A proposed altitude jump must leave the independently cleared incumbent active.
         x, y, z = route[0]
-        discontinuous = self.stage_leg((x, y, z + 0.20), rotation, route[1])
+        q = self.plan.points[-1].pose.orientation
+        discontinuous = self.stage_leg((x, y, z + 0.20), (*xyz(q), q.w), route[1])
         checked_at = monotonic() + 0.35
         self.wait(lambda: monotonic() >= checked_at, "observe rejection of the altitude jump", timeout=2)
         lease = self.data["permission"]
@@ -577,7 +604,8 @@ class CourseChainFixture(CourseFixture):
 
         for origin, target in zip(route, route[1:]):
             started = monotonic_ns()
-            successor = self.stage_leg(origin, rotation, target)
+            q = self.plan.points[-1].pose.orientation
+            successor = self.stage_leg(origin, (*xyz(q), q.w), target)
             self.wait(lambda: any(event["outcome"] == "handoff" and event["request_id"] == str(successor.trajectory_id)
                                   for event, _ in self.events), "PX4 did not activate an authorized 3D successor",
                       timeout=2)
@@ -587,7 +615,55 @@ class CourseChainFixture(CourseFixture):
 
         assert self.mode(OFFBOARD) and not self.mode_changes[modes_since:]
         assert dist(start, observed[-1]) >= 0.85 * dist(start, route[-1])
+        assert sum(dist(a, b) for a, b in zip([start, *observed], observed)) >= self.minimum_path_distance
         self.stop_after_course()
+
+
+class ForestCourseFixture(CourseChainFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        self.course_limits = MotionLimits(max_speed_mps=0.35, max_acceleration_mps2=0.35)
+        self.checkpoint_tolerance = 0.30
+        self.heading_tolerance = 0.22
+        self.minimum_path_distance = 10.0
+
+    def leg_rotation(self, origin, target, rotation):
+        heading = atan2(target[1] - origin[1], target[0] - origin[0])
+        return 0.0, 0.0, sin(heading / 2), cos(heading / 2)
+
+    def traverse(self, start, route, rotation, observed, handoffs_ms):
+        for index, (origin, target) in enumerate(zip([start, *route], route), start=1):
+            self.wait(lambda: self.mode(HOLD) and self.stationary(),
+                      "PX4 did not settle in Hold before the next forest leg")
+            pose = self.data["odometry"].pose.pose
+            actual = xyz(pose.position)
+            q = pose.orientation
+            rotation = (*xyz(q), q.w)
+            self.identity += 1
+            self.revision += 1
+            self.prepared_map.revision = self.revision
+            self.inhibited_at = None
+            self.setpoints.clear()
+            header = self.header()
+            if self.trace_origin is None:
+                self.trace_origin = stamp_ns(header.stamp)
+            self.publish_course_map(header)
+            points = stationary_leg(actual, rotation, target, 4 * SECOND_NS, priming_ns=3_600_000_000,
+                                    limits=self.course_limits,
+                                    target_rotation=self.leg_rotation(origin, target, rotation))
+            self.play(points, header)
+            self.enter()
+            observed.append(self.wait_at_checkpoint(origin, target, actual))
+            since_event = len(self.events)
+            self.stop_after_course()
+            self.wait(lambda: self.mode(HOLD) and any(
+                event["requested_mode"] == str(HOLD) and event["outcome"] in ("confirmed", "timeout")
+                for event, _ in self.events[since_event:]
+            ), "the preceding Hold command did not finish in the adapter", timeout=5)
+            print(f"PASS: forest checkpoint {index} reached and PX4 confirmed Hold", flush=True)
+
+        measured = sum(dist(a, b) for a, b in zip([start, *observed], observed))
+        assert measured >= self.minimum_path_distance, f"forest route covered {measured:.3f} m"
 
 
 def with_priming(points):
@@ -1474,9 +1550,23 @@ def verify(fixture, offboard_pid, check):
     no_target = dict.fromkeys(("param4", "param5", "param6", "param7"), float("nan"))
     fixture.command(VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF, **no_target)
     min_altitude = 2.3 if check in ("live-explore", "live-obstacle") else 1.7
-    fixture.wait(lambda: fixture.mode(HOLD) and fixture.stationary()
-                 and min_altitude < fixture.data["odometry"].pose.pose.position.z < 4.0,
-                 "SITL takeoff did not settle in Hold", timeout=90 if check.startswith("live-") else 45)
+    dwell = 0.0
+    if check in FOREST_CHECKS:
+        min_altitude, dwell = 2.05, 0.6
+    held_since = None
+
+    def settled_takeoff():
+        nonlocal held_since
+        if (fixture.mode(HOLD) and fixture.stationary()
+                and min_altitude < fixture.data["odometry"].pose.pose.position.z < 4.0):
+            now = monotonic()
+            held_since = now if held_since is None else held_since
+            return now - held_since >= dwell
+        held_since = None
+        return False
+
+    fixture.wait(settled_takeoff, "SITL takeoff did not settle in Hold",
+                 timeout=90 if check.startswith("live-") or check in FOREST_CHECKS else 45)
     battery = fixture.wait(lambda: fixture.data.get("battery"), "normalized battery telemetry is unavailable")
     assert battery.present and 0 <= battery.percentage <= 1, battery
     print(f"PASS: battery telemetry {battery.percentage:.0%}", flush=True)
@@ -1553,7 +1643,7 @@ def main():
     args = parser.parse_args()
     if args.offboard_pid <= 1 or os.environ.get("FORESTPILOT_SITL_OFFBOARD") != "1":
         raise ValueError("the control check needs its isolated SITL adapter process")
-    if args.check in COURSE_CHECKS and os.environ.get("FOREST_SCENARIO") != "flight_course":
+    if args.check in COURSE_CHECKS and os.environ.get("FOREST_SCENARIO") != scenario_for(args.check):
         raise ValueError("the prepared map requires the matching Gazebo flight course")
     rclpy.init()
     node = rclpy.create_node("sitl_control_probe")
@@ -1561,6 +1651,7 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
             fixture = {**dict.fromkeys(COURSE_CHECKS, CourseFixture), "course-chain": CourseChainFixture,
+                       **dict.fromkeys(FOREST_CHECKS, ForestCourseFixture),
                        "follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,
                        "pending-offboard-map": PendingOffboardMapFixture,

@@ -610,6 +610,43 @@ of downward progress. The updated route commands altitude changes of
 0.20–0.25 m per leg.
 [Watch the measured path](../README.md#four-linked-3d-legs)
 
+## Fly the prepared forest routes
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/prepared-forest --check forest --runs 1
+```
+
+The runner starts fresh instances of `forest_slalom` and
+`forest_switchback`. Use `--check forest-slalom` or
+`--check forest-switchback` to select one. The layouts contain trunks,
+angled branches and low obstacles. Gazebo and the conservative voxel map
+use the same tree geometry. The maps are prepared before takeoff.
+
+The six-leg courses are 11.08 m and 11.05 m long. They change heading and
+altitude and confirm Hold at each checkpoint. Every leg starts with
+fresh local frame alignment and an independent clearance on the prepared
+map. The adapter finishes any outstanding Hold command before the next
+leg is prepared. The probe requires at least 10 m between measured
+checkpoints, a checkpoint position error at most
+0.30 m and a heading error at most 0.22 rad. Its recorded odometry also
+has to show progress in the commanded vertical direction on each leg.
+The test ends with PX4 Hold, landing and disarm. The report and XYZ
+trace are saved in `course-trace.json`.
+[Forest geometry and routes](scenarios/prepared_forest.json)
+
+The offline clearance replay evaluated 27 possible starts for each map
+with an additional 0.30 m clearance margin. All 54 planned routes cleared
+their modeled tree and rock geometry.
+
+| Course | Checkpoints reached | Distance between measured checkpoints | Largest measured turn | Largest checkpoint position error |
+| --- | ---: | ---: | ---: | ---: |
+| Forest slalom | 6 / 6 | 11.846 m | 59.7° | 0.233 m |
+| Forest switchback | 6 / 6 | 10.729 m | 68.4° | 0.222 m |
+
+Both runs ended in PX4 Hold, landing and disarm. The paired run took
+124.33 s for the slalom and 109.01 s for the switchback, including
+startup, takeoff, the checkpoint stops and teardown.
+
 ## Verify Hold after a sensor-detected obstacle
 
 Start a fresh warehouse instance with the same map and graph options
