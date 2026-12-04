@@ -90,6 +90,7 @@ class Fixture:
         self.revalidation_samples = None
         self.revalidation_bindings = {}
         self.planner_lease_rejections = []
+        self.planner_withdrawals = []
         self.offboard_inhibitions = []
         if os.environ.get("FORESTPILOT_TRACE_REVALIDATION") == "true":
             self.revalidation_samples = []
@@ -97,6 +98,8 @@ class Fixture:
                                      lambda msg: self.revalidation_samples.append(json.loads(msg.data)), 10)
             node.create_subscription(String, BASE + "planning/lease_rejections",
                                      lambda msg: self.planner_lease_rejections.append(msg.data), 10)
+            node.create_subscription(String, BASE + "planning/withdrawals",
+                                     lambda msg: self.planner_withdrawals.append(msg.data), 10)
         self.revision = 100
         self.identity = 10
         self.plan = None
@@ -137,6 +140,8 @@ class Fixture:
             print(f"REVALIDATION_TIMING: {json.dumps(sample)}", flush=True)
         for sample in self.planner_lease_rejections:
             print(f"PLANNER_LEASE_REJECTION: {sample}", flush=True)
+        for sample in self.planner_withdrawals:
+            print(f"PLANNER_WITHDRAWAL: {sample}", flush=True)
         for sample in self.offboard_inhibitions:
             print(f"OFFBOARD_INHIBITION: {json.dumps(sample)}", flush=True)
 

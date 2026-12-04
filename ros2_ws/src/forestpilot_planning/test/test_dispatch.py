@@ -8,7 +8,7 @@ from nav_msgs.msg import Odometry, Path
 from rclpy.time import Time
 
 from forestpilot_interfaces.msg import ExplorationTarget, InputStatus, OccupancyGrid3D, OccupancyVoxel
-from forestpilot_interfaces.msg import NavigationPermission, TrajectoryCandidate, TrajectoryPoint
+from forestpilot_interfaces.msg import NavigationPermission, NavigationStatus, TrajectoryCandidate, TrajectoryPoint
 from forestpilot_planning.node import PathPlanner, PublishedPlan, pose_message
 
 
@@ -103,6 +103,38 @@ def test_lease_rejection_records_the_planner_clocks_and_observed_permission():
     assert record["permission"]["issued_ros_ns"] - record["ros_now_ns"] == 10_000_000
     assert record["steady_now_ns"] - record["permission"]["received_steady_ns"] == 10_000_000
     assert record["permission"]["detail"] == "planner report is stale"
+
+
+def test_withdrawal_trace_links_an_active_candidate_to_the_rejection_reason():
+    ros = Time(nanoseconds=1_020_000_000)
+    clock = SimpleNamespace(now=lambda: ros)
+    candidate = TrajectoryCandidate(trajectory_id=11, map_revision=17)
+    successor = TrajectoryCandidate(trajectory_id=12, map_revision=17)
+    permission = NavigationPermission(trajectory_id=11, map_revision=17, granted=True)
+    permission.expires_at.sec = 2
+    goal = ExplorationTarget(target_id=7, map_revision=18)
+    goal.goal.header.stamp = Time(nanoseconds=1_040_000_000).to_msg()
+    planner = SimpleNamespace(
+        get_clock=lambda: clock, steady=SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=55)),
+        frame="odom", paths=Mock(), candidates=Mock(), withdrawals=Mock(), report=Mock(), last_status=None,
+        current_plan=PublishedPlan(candidate, Path(), 7, "route", 0, 0),
+        pending_plan=PublishedPlan(successor, Path(), 7, "route", 0, 0),
+        permission=(permission, 50), goal=(goal, 50), map=None, odometry=None, health=None, vehicle=None,
+    )
+    planner.trace_withdrawal = partial(PathPlanner.trace_withdrawal, planner)
+    PathPlanner.clear(planner, NavigationStatus.REJECTED, "goal is future-dated", 17)
+    assert planner.current_plan is None and planner.pending_plan is None
+    assert planner.candidates.publish.call_args.args[0].trajectory_id == 0
+    record = json.loads(planner.withdrawals.publish.call_args.args[0].data)
+    assert record["trajectory_id"] == record["permission"]["trajectory_id"] == 11
+    assert record["pending_trajectory_id"] == 12
+    assert record["goal_revision"] == 18 and record["withdrawal_revision"] == 17
+    assert record["goal_ros_ns"] - record["ros_now_ns"] == 20_000_000
+    assert record["steady_now_ns"] - record["permission"]["received_steady_ns"] == 5
+    assert record["detail"] == "goal is future-dated"
+
+    PathPlanner.clear(planner, NavigationStatus.REJECTED, "goal is future-dated", 17)
+    planner.withdrawals.publish.assert_called_once()
 
 
 def health_report(stamp, state=InputStatus.VALID):

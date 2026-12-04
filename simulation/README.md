@@ -590,6 +590,12 @@ candidate, map and goal revisions, its clocks, and the last permission it
 received, including the supervisor's denial reason if present. Compare
 `steady_now_ns` with the supervisor trace on the same container clock.
 
+When the planner publishes a withdrawal of a candidate it was tracking,
+`planner-withdrawals.jsonl` records its decision reason, candidate and goal
+identities, map revisions, input timestamps and last permission.
+Compare its trajectory identity and `steady_now_ns` with the adapter
+trace to find the withdrawal that inhibited a running session.
+
 When the adapter inhibits a session, `offboard-inhibitions.jsonl` captures
 its decision clock, active trajectory and revision, the stored permission,
 and any newer map permission awaiting binding. It includes the ROS expiry,

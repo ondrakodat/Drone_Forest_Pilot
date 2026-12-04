@@ -35,6 +35,18 @@ def health_stamp(report):
     return max(stamp_ns(report.header.stamp), stamp_ns(report.last_valid_stamp))
 
 
+def permission_snapshot(received):
+    if received is None:
+        return None
+    lease, steady_at = received
+    return {
+        "trajectory_id": lease.trajectory_id, "map_revision": lease.map_revision,
+        "granted": lease.granted, "detail": lease.detail, "frame": lease.header.frame_id,
+        "issued_ros_ns": stamp_ns(lease.header.stamp), "expires_ros_ns": stamp_ns(lease.expires_at),
+        "received_steady_ns": steady_at,
+    }
+
+
 def rotation(quaternion):
     return unit((*xyz(quaternion), quaternion.w))
 
@@ -106,6 +118,7 @@ class PathPlanner(Node):
         trace = self.declare_parameter("trace_map_revalidation", False).value
         self.lease_rejections = (self.create_publisher(String, "planning/lease_rejections", 10)
                                  if trace and self.allow_handoff and self.allow_map_revalidation else None)
+        self.withdrawals = self.create_publisher(String, "planning/withdrawals", 10) if trace else None
         if self.allow_handoff:
             self.priming_ns = round(seconds_parameter(self, "handoff_priming_sec", 2.2) * SECOND_NS)
             self.settle_ns = round(seconds_parameter(self, "handoff_settle_sec", 2.0) * SECOND_NS)
@@ -289,12 +302,37 @@ class PathPlanner(Node):
         )]))
 
     def clear(self, state, detail, revision=0, target_id=0, expanded=0):
+        plan, pending = self.current_plan, self.pending_plan
         self.current_plan = self.pending_plan = None
         header = Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
         if self.last_status != (state, detail, revision, 0, target_id):
             self.paths.publish(Path(header=header))
+            traced_at = (self.steady.now().nanoseconds
+                         if self.withdrawals is not None and plan is not None else None)
             self.candidates.publish(TrajectoryCandidate(header=header, map_revision=revision))
+            if traced_at is not None:
+                self.trace_withdrawal(header, traced_at, plan, pending, state, detail, revision)
         self.report(header, state, detail, revision, target_id=target_id, expanded=expanded)
+
+    def trace_withdrawal(self, header, steady_now, plan, pending, state, detail, revision):
+        goal = self.goal[0] if self.goal is not None else None
+        candidate = plan.candidate
+        self.withdrawals.publish(String(data=json.dumps({
+            "detail": detail, "state": state, "trajectory_id": candidate.trajectory_id,
+            "candidate_revision": candidate.map_revision, "target_id": plan.target_id,
+            "pending_trajectory_id": pending.candidate.trajectory_id if pending is not None else None,
+            "map_revision": self.map[0].revision if self.map is not None else None,
+            "withdrawal_revision": revision,
+            "goal_revision": goal.map_revision if goal is not None else None,
+            "goal_id": goal.target_id if goal is not None else None,
+            "ros_now_ns": stamp_ns(header.stamp), "steady_now_ns": steady_now,
+            "map_ros_ns": self.map[0].stamp if self.map is not None else None,
+            "goal_ros_ns": stamp_ns(goal.goal.header.stamp) if goal is not None else None,
+            "odometry_ros_ns": stamp_ns(self.odometry[0].header.stamp) if self.odometry is not None else None,
+            "health_ros_ns": health_stamp(self.health[0]) if self.health is not None else None,
+            "vehicle_ros_ns": stamp_ns(self.vehicle[0].header.stamp) if self.vehicle is not None else None,
+            "permission": permission_snapshot(self.permission),
+        })))
 
     def live_lease(self, candidate, now, steady_now):
         if self.permission is None:
@@ -307,20 +345,11 @@ class PathPlanner(Node):
 
     def reject_missing_lease(self, candidate, revision, now, steady_now):
         if self.lease_rejections is not None:
-            observed = None
-            if self.permission is not None:
-                lease, received = self.permission
-                observed = {
-                    "trajectory_id": lease.trajectory_id, "map_revision": lease.map_revision,
-                    "granted": lease.granted, "detail": lease.detail, "frame": lease.header.frame_id,
-                    "issued_ros_ns": stamp_ns(lease.header.stamp), "expires_ros_ns": stamp_ns(lease.expires_at),
-                    "received_steady_ns": received,
-                }
             self.lease_rejections.publish(String(data=json.dumps({
                 "trajectory_id": candidate.trajectory_id, "candidate_revision": candidate.map_revision,
                 "candidate_expires_ros_ns": stamp_ns(candidate.expires_at), "map_revision": revision,
                 "goal_revision": self.goal[0].map_revision, "frame": self.frame,
-                "ros_now_ns": now, "steady_now_ns": steady_now, "permission": observed,
+                "ros_now_ns": now, "steady_now_ns": steady_now, "permission": permission_snapshot(self.permission),
             })))
         raise ValueError("current trajectory has no live lease during map revalidation")
 

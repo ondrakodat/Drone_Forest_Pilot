@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 99 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and localization report ordering in planning and exploration. |
+| ROS 2 Jazzy workspace | 12 packages checked and 100 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning and exploration. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -347,6 +347,24 @@ trajectory, with 164 and 180 ms of ROS validity still left on the adapter's
 matching permission. The explorer had acknowledged navigation in both runs.
 The third unsuccessful run never started Offboard and reported vehicle
 link loss while armed. All five runs landed and disarmed.
+
+#### Planner trajectory withdrawals
+
+The opt-in trace captures the planner's rejection reason when it
+withdraws a candidate. It records the active and pending trajectory
+identities, map and goal revisions, input ROS timestamps and the
+planner's last permission. Match the trajectory identity and monotonic
+timestamp to the adapter's inhibition event to identify the decision
+behind a stop.
+
+With two logical-core equivalents, 1 GiB for ROS, a 20 ms CPU quota
+period, and a 0.5× simulation target, one of three warehouse runs reached
+its observation pose. In that run, the planned pause produced a matched
+planner and adapter event 18.4 ms apart. One unsuccessful run remained
+in Hold with a vehicle-link fault. In the other, the supervisor stopped
+motion after 0.066 m because the depth health report failed its freshness
+check. The planner withdrew the same trajectory 477 ms after the adapter
+had already stopped it. All three runs landed and disarmed.
 
 ## Quick start
 

@@ -972,6 +972,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Retain fresh localization evidence while a newer healthy report waits for the planner's ROS clock.
 - [x] Capture the adapter's bound and pending permissions when control output is inhibited.
 - [x] Retain a fresh exploration target while healthy localization waits for the ROS clock and record the input behind automatic pauses.
+- [x] Record the planner's reason and input timestamps when it withdraws an active candidate.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.
