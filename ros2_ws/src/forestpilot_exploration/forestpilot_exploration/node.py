@@ -25,6 +25,7 @@ from forestpilot_mapping.clearance import vehicle_padding
 from forestpilot_mapping.snapshot import OccupancySnapshot, occupancy_message
 
 TERMINAL = {State.COMPLETED, State.FAILED, State.ABORTED}
+POSE_EARLY_WINDOW_NS = 50_000_000
 
 
 def point(position):
@@ -66,7 +67,7 @@ class FrontierExplorer(Node):
         self.stagnation = round(seconds_parameter(self, "stagnation_sec", 30.0) * SECOND_NS)
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.mission = Mission()
-        self.map = self.pose = self.health = self.pending_health = None
+        self.map = self.pose = self.health = self.pending_pose = self.pending_health = None
         self.last_revision = 0
         self.target_counter = 0
         self.selection = None
@@ -111,7 +112,7 @@ class FrontierExplorer(Node):
         return Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
 
     def reset_epoch(self, _):
-        self.map = self.pose = self.health = self.pending_health = None
+        self.map = self.pose = self.health = self.pending_pose = self.pending_health = None
         self.excluded.clear()
         self.max_observed = 0
         self.clock_reset_pending = True
@@ -139,7 +140,25 @@ class FrontierExplorer(Node):
             self.advance(on_map=True)
 
     def receive_pose(self, msg):
-        self.pose = (msg, self.steady.now().nanoseconds)
+        now = self.get_clock().now().nanoseconds
+        self.activate_pose(now)
+        received = msg, self.steady.now().nanoseconds
+        stamp = stamp_ns(msg.header.stamp)
+        if 0 < stamp - now <= POSE_EARLY_WINDOW_NS and msg.header.frame_id == self.frame:
+            try:
+                self.pose_sigma(msg)
+            except ValueError:
+                pass
+            else:
+                self.pending_pose = stamp, received
+                return
+        self.pose = received
+        self.pending_pose = None
+
+    def activate_pose(self, now):
+        if self.pending_pose is not None and self.pending_pose[0] <= now:
+            self.pose = self.pending_pose[1]
+            self.pending_pose = None
 
     def receive_health(self, msg):
         if msg.input_name != "localization":
@@ -173,10 +192,13 @@ class FrontierExplorer(Node):
         return ""
 
     def inputs(self, now, steady_now):
+        self.activate_pose(now)
         self.activate_health(now)
         if self.map is None:
             return None, "occupancy map is missing"
         if self.pose is None:
+            if self.pending_pose is not None:
+                return None, "localization pose has a future ROS timestamp"
             return None, "localization pose is missing"
         if self.health is None:
             if self.pending_health is not None:
@@ -200,17 +222,24 @@ class FrontierExplorer(Node):
             issue = self.timestamp_issue(stamp, received, now, steady_now)
             if issue:
                 return None, f"{source} {issue}"
+        try:
+            sigma = self.pose_sigma(pose)
+        except ValueError as error:
+            return None, str(error)
+        padding = vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
+        return (snapshot, pose, padding), ""
+
+    def pose_sigma(self, pose):
         covariance = pose.pose.covariance[0::7]
         location = position_of(pose)
         if (not all(isfinite(value) and value >= 0 for value in covariance)
                 or not all(isfinite(value) for value in location)
                 or not is_unit_quaternion(pose.pose.pose.orientation)):
-            return None, "localization pose or covariance is invalid"
+            raise ValueError("localization pose or covariance is invalid")
         sigma = sqrt(max(covariance[:3]))
         if sigma > self.position_stddev or sqrt(max(covariance[3:])) > self.attitude_stddev:
-            return None, "localization pose exceeds the uncertainty limit"
-        padding = vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
-        return (snapshot, pose, padding), ""
+            raise ValueError("localization pose exceeds the uncertainty limit")
+        return sigma
 
     def publish_status(self, detail):
         self.status.publish(State(header=self.header(), state=self.mission.state, target_id=self.mission.target_id, detail=detail))

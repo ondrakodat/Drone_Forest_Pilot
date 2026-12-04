@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 105 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning, exploration and safety supervision. |
+| ROS 2 Jazzy workspace | 12 packages checked and 111 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning, exploration and safety supervision. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -387,6 +387,26 @@ recorded an exploration pause for a localization pose ahead of ROS time,
 and in both runs the adapter returned PX4 to Hold. One landed and
 disarmed. PX4 acknowledged the other landing command. The probe timed
 out after 120 seconds while waiting for landing and disarm.
+
+#### Exploration pose timing
+
+A controlled test reproduced the target withdrawal with a valid pose
+timestamp 20 ms ahead of the explorer's ROS clock. The explorer now
+queues usable poses up to 50 ms ahead and applies them when its clock
+reaches their timestamps. The previous pose keeps its original
+freshness deadlines. An unusable pose clears the queue, as does a
+clock reset.
+
+All 111 ROS regression tests passed, including tests for the active
+target, pose receipt timeout, frame, uncertainty and clock reset.
+
+None of the three warehouse runs reached its observation pose with two
+logical-core equivalents, 1 GiB for ROS, a 20 ms CPU quota period, and
+a 0.5× simulation target. The mission traces contained no pause for an
+early pose. Two adapters inhibited motion with a matching renewal issued
+4 ms ahead of their ROS clocks. The third stopped after an explicit
+supervisor denial, entered Hold, and timed out waiting for landing
+confirmation.
 
 ## Quick start
 

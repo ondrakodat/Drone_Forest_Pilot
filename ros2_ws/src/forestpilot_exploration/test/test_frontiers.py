@@ -311,3 +311,85 @@ def test_invalid_localization_cancels_pending_healthy_report(active_explorer, mo
     explorer.update()
     assert explorer.health[0] == invalid
     assert explorer.mission.state == MissionStatus.PAUSED
+
+
+def pose_at(explorer, nanoseconds):
+    pose = PoseWithCovarianceStamped(header=explorer.header())
+    pose.header.stamp = Time(nanoseconds=nanoseconds).to_msg()
+    pose.pose.pose.position = Point(x=2.25, y=3.5, z=3.5)
+    pose.pose.pose.orientation.w = 1.0
+    return pose
+
+
+def test_early_pose_preserves_the_active_target_until_the_clock_catches_up(active_explorer):
+    explorer, clock = active_explorer
+    old_pose = explorer.pose
+    target_id = explorer.mission.target_id
+    next_tick = clock["ros"] + 20_000_000
+    future = pose_at(explorer, next_tick)
+    clock["steady"] += 5_000_000
+    explorer.receive_pose(future)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.TARGET_SELECTED
+    assert explorer.pose == old_pose
+    assert explorer.mission.target_id == target_id
+
+    received_at = clock["steady"]
+    clock["ros"] = next_tick
+    clock["steady"] += 15_000_000
+    explorer.update()
+    assert explorer.pose == (future, received_at)
+    assert explorer.mission.target_id == target_id
+
+
+def test_early_pose_cannot_extend_the_previous_poses_receipt_timeout(active_explorer, monkeypatch):
+    explorer, clock = active_explorer
+    status = []
+    monkeypatch.setattr(explorer, "publish_status", status.append)
+    clock["steady"] += explorer.max_age + 1
+    stamp = explorer.header().stamp
+    explorer.receive_health(InputStatus(
+        header=explorer.header(), input_name="localization", state=InputStatus.VALID,
+        last_valid_stamp=stamp,
+    ))
+    latest = corridor_map()
+    latest.revision += 1
+    latest.header.stamp = stamp
+    explorer.receive_map(latest)
+    explorer.receive_pose(pose_at(explorer, clock["ros"] + 20_000_000))
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.PAUSED
+    assert explorer.mission.target_id == 0
+    assert status[-1] == "localization pose exceeded the receipt timeout"
+
+
+@pytest.mark.parametrize("problem", ["wrong frame", "uncertainty", "too far ahead"])
+def test_unusable_pose_cancels_the_queued_update(active_explorer, problem):
+    explorer, clock = active_explorer
+    explorer.receive_pose(pose_at(explorer, clock["ros"] + 10_000_000))
+    offset = 51_000_000 if problem == "too far ahead" else 20_000_000
+    rejected = pose_at(explorer, clock["ros"] + offset)
+    if problem == "wrong frame":
+        rejected.header.frame_id = "other_frame"
+    elif problem == "uncertainty":
+        rejected.pose.covariance[0] = 4.0
+    explorer.receive_pose(rejected)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.PAUSED
+    assert explorer.mission.target_id == 0
+
+    clock["ros"] += 10_000_000
+    explorer.update()
+    assert explorer.pose[0] == rejected
+    assert explorer.mission.state == MissionStatus.PAUSED
+
+
+def test_clock_reset_discards_an_early_pose(active_explorer):
+    explorer, clock = active_explorer
+    explorer.receive_pose(pose_at(explorer, clock["ros"] + 20_000_000))
+    explorer.reset_epoch(None)
+    clock["ros"] += 20_000_000
+    explorer.update()
+    assert explorer.pose is None
+    assert explorer.pending_pose is None
+    assert explorer.mission.state == MissionStatus.PAUSED
