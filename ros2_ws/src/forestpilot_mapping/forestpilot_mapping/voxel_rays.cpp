@@ -136,12 +136,11 @@ int mark_cell(PyObject * cells, const Index & index, PyObject * free, PyObject *
   return PyObject_RichCompareBool(retained.get(), occupied, Py_EQ);
 }
 
-bool trace(
-  const Point & start, const Point & end, const Index & size, PyObject * cells,
-  PyObject * free, PyObject * occupied)
+template<typename Visit>
+int trace(const Point & start, const Point & end, const Index & size, Visit visit)
 {
   if (start == end || !std::all_of(end.begin(), end.end(), [](double value) {return std::isfinite(value);})) {
-    return true;
+    return 0;
   }
   Index index, step;
   Point advance, crossing;
@@ -160,9 +159,9 @@ bool trace(
   while (in_bounds(index, size)) {
     const double next = std::min({crossing[0], crossing[1], crossing[2]});
     if (std::min(next, 1.0) > distance + kTolerance) {
-      const auto result = mark_cell(cells, index, free, occupied);
+      const auto result = visit(index);
       if (result != 0) {
-        return result > 0;
+        return result;
       }
     }
     if (next >= 1.0) {
@@ -176,7 +175,52 @@ bool trace(
     }
     distance = next;
   }
+  return 0;
+}
+
+bool valid_origin(const Point & start, const Index & size)
+{
+  for (std::size_t axis = 0; axis < start.size(); ++axis) {
+    if (size[axis] <= 0 || size[axis] > std::numeric_limits<uint32_t>::max() ||
+      !std::isfinite(start[axis]) || start[axis] < 0 ||
+      start[axis] >= static_cast<double>(size[axis]))
+    {
+      PyErr_SetString(PyExc_ValueError, "ray origin must be inside a valid bounded grid");
+      return false;
+    }
+  }
   return true;
+}
+
+PyObject * ray_is_free(PyObject *, PyObject * args)
+{
+  Point start, end;
+  Index size;
+  PyObject * cells;
+  if (!PyArg_ParseTuple(
+      args, "(ddd)(ddd)(LLL)O:ray_is_free", &start[0], &start[1], &start[2], &end[0], &end[1],
+      &end[2], &size[0], &size[1], &size[2], &cells) || !valid_origin(start, size))
+  {
+    return nullptr;
+  }
+  if (!PyAnySet_Check(cells)) {
+    PyErr_SetString(PyExc_TypeError, "free cells must be a set or frozenset");
+    return nullptr;
+  }
+  for (std::size_t axis = 0; axis < end.size(); ++axis) {
+    if (!(0 <= end[axis] && end[axis] < size[axis])) {
+      Py_RETURN_FALSE;
+    }
+  }
+  const int result = trace(start, end, size, [cells](const Index & index) {
+      const auto key = python_key(index);
+      const int contains = key ? PySet_Contains(cells, key.get()) : -1;
+      return contains < 0 ? -1 : 1 - contains;
+    });
+  if (result < 0) {
+    return nullptr;
+  }
+  return PyBool_FromLong(result == 0);
 }
 
 PyObject * integrate(PyObject *, PyObject * args)
@@ -190,18 +234,9 @@ PyObject * integrate(PyObject *, PyObject * args)
   PyObject * occupied;
   if (!PyArg_ParseTuple(
       args, "(ddd)OO(LLL)O!OO:integrate", &start[0], &start[1], &start[2], &endpoints, &rays,
-      &size[0], &size[1], &size[2], &PyDict_Type, &cells, &free, &occupied))
+      &size[0], &size[1], &size[2], &PyDict_Type, &cells, &free, &occupied) || !valid_origin(start, size))
   {
     return nullptr;
-  }
-  for (std::size_t axis = 0; axis < start.size(); ++axis) {
-    if (size[axis] <= 0 || size[axis] > std::numeric_limits<uint32_t>::max() ||
-      !std::isfinite(start[axis]) || start[axis] < 0 ||
-      start[axis] >= static_cast<double>(size[axis]))
-    {
-      PyErr_SetString(PyExc_ValueError, "ray origin must be inside a valid bounded grid");
-      return nullptr;
-    }
   }
   PointBuffer hit_points, ray_ends;
   if (!hit_points.acquire(endpoints) || !ray_ends.acquire(rays)) {
@@ -215,7 +250,10 @@ PyObject * integrate(PyObject *, PyObject * args)
     return PyErr_NoMemory();
   }
   for (Py_ssize_t row = 0; row < ray_ends.size(); ++row) {
-    if (!trace(start, ray_ends.point(row), size, cells, free, occupied)) {
+    if (trace(start, ray_ends.point(row), size, [cells, free, occupied](const Index & index) {
+        return mark_cell(cells, index, free, occupied);
+      }) < 0)
+    {
       return nullptr;
     }
   }
@@ -224,6 +262,7 @@ PyObject * integrate(PyObject *, PyObject * args)
 
 PyMethodDef methods[] = {
   {"integrate", integrate, METH_VARARGS, "Apply all occupied hits, then trace the selected rays."},
+  {"ray_is_free", ray_is_free, METH_VARARGS, "Check that every positive-length ray crossing is in the free set."},
   {nullptr, nullptr, 0, nullptr},
 };
 

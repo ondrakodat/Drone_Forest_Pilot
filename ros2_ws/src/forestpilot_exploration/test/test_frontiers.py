@@ -1,6 +1,7 @@
+from collections import deque
 from dataclasses import replace
 from itertools import product
-from math import pi
+from math import dist, pi
 
 import pytest
 import rclpy
@@ -8,10 +9,11 @@ from geometry_msgs.msg import Point, PoseWithCovarianceStamped
 from std_srvs.srv import Trigger
 from forestpilot_interfaces.msg import InputStatus, MissionStatus, OccupancyGrid3D, OccupancyVoxel
 from forestpilot_interfaces.srv import CheckClearance
-from forestpilot_mapping.snapshot import CellState, OccupancySnapshot
+from forestpilot_mapping.snapshot import CellState, OccupancySnapshot, face_neighbors
 from forestpilot_safety.collision import swept_clearance
 
 from forestpilot_exploration.frontiers import Observation, SearchSettings, choose_observation, frontier_groups, gain_from
+from forestpilot_exploration.frontiers import closest_views, in_view, reachable_centers, viewing_pose
 from forestpilot_exploration.node import FrontierExplorer
 
 
@@ -41,6 +43,45 @@ def test_faces_group_3d_frontiers_and_exclude_map_exterior():
     assert len(groups[0].cells) == 25
     assert groups[0].center == (7.5, 3.5, 3.5)
     assert all(neighbor[0] == 8 for unknown in faces.values() for neighbor in unknown)
+
+
+def test_reachable_faces_match_full_cube_checks_across_a_wall_and_a_hole():
+    settings = SearchSettings()
+    start = (2.5, 3.5, 3.5)
+    center = (2, 3, 3)
+    for wall in (False, True):
+        snapshot = corridor(wall=wall)
+        free = set(snapshot.indices(CellState.FREE)) - {(4, 2, 4)}
+        parents = {center: None}
+        queue = deque([center])
+        while queue:
+            cell = queue.popleft()
+            for neighbor in face_neighbors(cell):
+                envelope = product(*(range(axis - 1, axis + 2) for axis in neighbor))
+                if neighbor not in parents and all(index in free for index in envelope):
+                    parents[neighbor] = cell
+                    queue.append(neighbor)
+        actual, _ = reachable_centers(snapshot, free, start, 0.74, settings)
+        assert list(actual.items()) == list(parents.items())
+
+
+def test_view_search_matches_exhaustive_order_with_ties_and_heading_cost():
+    settings = SearchSettings(max_viewpoints=2, sensor_offset_m=(0., 0., 0.))
+    target = (4., 0., 0.)
+    allowed = {(0, 1, 0): (0., 1., 0.), (0, -1, 0): (0., -1., 0.),
+               (1, 0, 0): (1., 0., 0.), (-6, 0, 0): (-6., 0., 0.)}
+    distances = dict(zip(allowed, (1., 1., 2., 10.)))
+    for heading in (0., -1., 1.):
+        def cost(cell, yaw):
+            return distances[cell] + abs(yaw - heading)
+
+        exhaustive = []
+        for cell, station in allowed.items():
+            yaw, sensor = viewing_pose(station, target, settings)
+            if in_view(sensor, yaw, target, settings):
+                value = cost(cell, yaw)
+                exhaustive.append((value + 0.25 * dist(sensor, target), cell, yaw, sensor, value))
+        assert closest_views(allowed, distances, target, settings, cost) == sorted(exhaustive)[:2]
 
 
 def test_standoff_is_reachable_and_excludes_the_disconnected_frontier():

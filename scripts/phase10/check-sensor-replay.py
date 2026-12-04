@@ -1,6 +1,7 @@
 """Measure mapper and planner output while a warehouse sensor bag plays."""
 
 import json
+from collections import Counter
 from time import monotonic_ns
 
 from diagnostic_msgs.msg import DiagnosticArray
@@ -12,7 +13,7 @@ from rosgraph_msgs.msg import Clock
 from std_srvs.srv import Trigger
 
 from forestpilot_health.relay import SECOND_NS, stamp_ns
-from forestpilot_interfaces.msg import NavigationPermission, TrajectoryCandidate
+from forestpilot_interfaces.msg import ExplorationTarget, MissionStatus, NavigationPermission, TrajectoryCandidate
 
 
 def timing(samples):
@@ -28,7 +29,9 @@ def measure(node):
     altitude = 0.0
     diagnostics = {}
     candidates = {}
+    goals = set()
     grants = set()
+    mission_reports = Counter()
     started = None
 
     def observe_clock(message):
@@ -58,6 +61,10 @@ def measure(node):
         if message.trajectory_id and message.points:
             candidates.setdefault(message.map_revision, monotonic_ns())
 
+    def observe_goal(message):
+        if message.target_id:
+            goals.add(message.map_revision)
+
     def observe_permission(message):
         if message.granted:
             grants.add(message.map_revision)
@@ -66,6 +73,9 @@ def measure(node):
     node.create_subscription(Clock, "/clock", observe_clock, qos_profile_sensor_data)
     node.create_subscription(Odometry, "/forestpilot/input/odometry", observe_altitude, qos_profile_sensor_data)
     node.create_subscription(DiagnosticArray, "/forestpilot/mapping/diagnostics", observe_map, 5)
+    node.create_subscription(ExplorationTarget, "/forestpilot/exploration/target", observe_goal, retained)
+    node.create_subscription(MissionStatus, "/forestpilot/exploration/status",
+                             lambda msg: mission_reports.update([msg.detail.split(" (")[0]]), retained)
     node.create_subscription(TrajectoryCandidate, "/forestpilot/planning/candidate", observe_candidate, retained)
     node.create_subscription(NavigationPermission, "/forestpilot/safety/navigation_permission", observe_permission, 5)
     begin = node.create_client(Trigger, "/forestpilot/exploration/start")
@@ -90,6 +100,8 @@ def measure(node):
         "fused_updates": sum(entry[3] for entry in diagnostics.values()),
         "map_acquisition_age_ms": timing([entry[1] for entry in diagnostics.values() if entry[1] >= 0]),
         "ray_update_ms": timing([entry[2] for entry in diagnostics.values()]),
+        "goal_revisions": len(goals),
+        "exploration_reports": dict(mission_reports),
         "candidate_revisions": len(candidates),
         "matched_candidate_revisions": len(matched),
         "granted_revisions": len(grants),

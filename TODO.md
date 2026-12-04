@@ -965,6 +965,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Measure planner dispatch and clearance latency on recorded or matched live revisions.
 - [x] Profile CPU quota use and peak memory of the ROS service during live warehouse exploration.
 - [x] Record warehouse sensor inputs and profile mapping and planning at a fixed playback rate without Gazebo.
+- [x] Reduce frontier reachability and visibility computation and compare complete search outputs against the original implementation.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.

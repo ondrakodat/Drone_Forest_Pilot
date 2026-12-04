@@ -93,13 +93,14 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 82 tests passed, including active trajectory tracking, obstacle rejection and the PX4 velocity frame conversion. |
+| ROS 2 Jazzy workspace | 12 packages checked and 85 tests passed, including active trajectory tracking, obstacle rejection and frontier search comparison with exhaustive checks. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
 | Timed trajectory clearance | Median fell from 4.370 to 1.261 ms for a short path with stationary windows. All 600 comparison cases returned identical results and voxel-budget counts. |
 | Planner dispatch on live map revisions | The warehouse goal-to-candidate median fell from 30.052 to 2.824 ms across matching revisions. The supervisor granted zero motion permissions. |
 | Frontier search on recorded warehouse maps | Median search time fell from 64.381 to 41.398 ms on the first search of a snapshot and from 63.859 to 3.424 ms when searching it again. All 30 maps produced identical results in the replay. |
+| Frontier search on generated 3D maps | Median fell from 122.415 to 89.804 ms across 12 searches. All selected poses, paths, visibility scores and frontier results matched. [Repeat the comparison](simulation/README.md#benchmark-frontier-search) |
 | Live warehouse map in PX4 Hold | The upper panoramic profile gave 12 clear approaches out of 12 on the 0.30 m corridor. The supervisor granted zero motion permissions. The track and PX4 link expired, and the planner lacked a current goal. |
 | Live warehouse exploration probe | In matched four-run series, both versions passed 4/4. The median planned duration fell from 11.81 to 8.99 s and median live map-to-goal delay fell from 246.24 to 76.75 ms. The repeat runner confirmed three more arrivals, including one after the selected-goal refresh update. Each pass required measured arrival, confirmed Hold, landing and disarm. |
 | Prepared 3D flight course | The repeat series passed all 8 cases. Six flights exercised altitude changes and reached their checkpoints within 0.08 m. Both higher north paths were rejected with zero Offboard setpoints while independent clearance approved the lower paths at the same XY. |
@@ -123,7 +124,7 @@ and ended with landing and disarm.
 
 ## Onboard compute budget
 
-**Lowest tested passing profile at 0.5×: 2 logical-core equivalents and
+**The original 0.5× series passed at two logical-core equivalents and
 1 GiB of RAM for the ROS service.** All three repetitions passed. Peak memory was
 801.6–803.0 MiB with zero out-of-memory kills. The CPU quota throttled the
 service in 98.1–98.8% of its scheduling periods, so this profile leaves
@@ -186,10 +187,26 @@ measures computation through planning without commanding a vehicle.
 
 Each quota replayed the full capture twice at an observed rate between
 0.994× and 1.000×. Two logical-core equivalents sustained mapping with
-roughly half the p95 acquisition age of one core. Four was the lowest quota
-that produced a trajectory candidate in both runs. The capture yielded zero
-navigation permissions at all quotas. These are measurements of one sensor
-trace on x86. Board selection and sustained navigation remain separate checks.
+roughly half the p95 acquisition age of one core. In the baseline, four was
+the lowest quota that produced a trajectory candidate in both runs.
+
+After the frontier search optimization, the same capture produced a matched
+candidate in both runs at **three logical-core equivalents**. The baseline
+produced zero candidates at that quota. The two updated runs reached 1.000×
+and fused 40 map revisions each. They proposed candidates on one and three
+revisions, respectively. At two cores, both updated runs built fused maps and
+yielded zero candidates. All baseline and updated replay runs returned zero
+navigation permissions. Board selection and sustained navigation require
+additional checks.
+
+In follow-up PX4 SITL runs at half speed with the optimized code and a
+two-core quota, motion was inhibited before arrival in both attempts after
+the matching permission was lost or expired. PX4 logs show landing and
+disarm in both cases. The matching baseline attempt stopped before flight
+after the Micro XRCE-DDS agent crashed. The earlier three passing flights at
+that quota remain a separate historical series. With four cores and 2 GiB,
+the optimized stack completed one half-speed flight with measured arrival,
+confirmed Hold, landing, and disarm.
 
 [Record and replay the sensor input](simulation/README.md#replay-recorded-warehouse-sensors-without-gazebo)
 

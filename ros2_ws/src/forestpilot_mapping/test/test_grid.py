@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from std_msgs.msg import Header
 
-from forestpilot_mapping._voxel_rays import integrate as integrate_voxel_rays
+from forestpilot_mapping._voxel_rays import integrate as integrate_voxel_rays, ray_is_free
 from forestpilot_mapping.grid import SparseOccupancyGrid, ray_cells
 from forestpilot_mapping.snapshot import CellState, GridGeometry, OccupancySnapshot
 
@@ -67,6 +67,20 @@ def test_diagonal_and_boundary_rays_skip_cells_touched_only_at_a_corner_or_face(
     assert list(ray_cells((0.5, 0.5, 0.5), (3.5, 3.5, 3.5), (6, 6, 6))) == [(i, i, i) for i in range(4)]
     assert list(ray_cells((3.0, 0.5, 0.5), (1.0, 0.5, 0.5), (6, 6, 6))) == [(2, 0, 0), (1, 0, 0)]
     assert list(ray_cells((0.0, 0.5, 0.5), (-1.0, 0.5, 0.5), (6, 6, 6))) == []
+
+
+def test_native_visibility_matches_python_crossings_with_each_possible_blocker():
+    rng = np.random.default_rng(42)
+    endpoints = [(3., 3., 3.), (3., 3., 3. + 1e-13), (1., 0.5, 0.5)]
+    endpoints.extend(map(tuple, rng.integers(0, 12, size=(100, 3)) / 2))
+    size = (6, 6, 6)
+    for start in ((0., 0.5, 0.5), (3., 0.5, 0.5), (0.5, 0.5, 0.5)):
+        for end in [start, *endpoints]:
+            free = frozenset(ray_cells(start, end, size))
+            assert ray_is_free(start, end, size, free)
+            for blocked in free:
+                assert not ray_is_free(start, end, size, free - {blocked})
+    assert not ray_is_free((0.5, 0.5, 0.5), (6., 0.5, 0.5), size, set())
 
 
 def test_native_batch_matches_reference_at_faces_corners_and_occlusions():

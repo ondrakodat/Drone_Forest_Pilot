@@ -1,15 +1,16 @@
 """Detect, group and rank reachable observation poses for occupancy frontiers."""
 
+from bisect import insort
 from collections import deque
 from dataclasses import dataclass, replace
-from functools import cache, lru_cache
+from functools import lru_cache
 from heapq import nsmallest
 from itertools import product
 from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, remainder, sin, tau
 
 from forestpilot_interfaces.srv import CheckClearance
+from forestpilot_mapping._voxel_rays import ray_is_free
 from forestpilot_mapping.clearance import swept_clearance
-from forestpilot_mapping.grid import ray_cells
 from forestpilot_mapping.snapshot import CellState, face_neighbors as neighbors
 
 
@@ -107,11 +108,14 @@ def reachable_centers(snapshot, free, start, padding, settings):
     start_cell = snapshot.point_index(start)
     radius = floor(nextafter(padding / snapshot.resolution + 0.5, inf))
 
-    @cache
-    def fits(cell):
+    def fits(cell, previous=None, axis=0):
         if cell not in free or any(i - radius < 0 or i + radius >= size for i, size in zip(cell, snapshot.size)):
             return False
-        return all(index in free for index in product(*(range(i - radius, i + radius + 1) for i in cell)))
+        ranges = [range(i - radius, i + radius + 1) for i in cell]
+        if previous is not None:
+            # The parent envelope is already free. Only the entering face is new.
+            ranges[axis] = (cell[axis] + (cell[axis] - previous[axis]) * radius,)
+        return all(index in free for index in product(*ranges))
 
     if start_cell is None or not fits(start_cell):
         return {}, {}
@@ -121,11 +125,15 @@ def reachable_centers(snapshot, free, start, padding, settings):
 
     parents = {start_cell: None}
     distances = {start_cell: dist(start, start_center)}
+    blocked = set()
     queue = deque([start_cell])
     while queue and len(parents) < settings.max_search_cells:
         cell = queue.popleft()
-        for neighbor in neighbors(cell):
-            if neighbor in parents or not fits(neighbor):
+        for direction, neighbor in enumerate(neighbors(cell)):
+            if neighbor in parents or neighbor in blocked:
+                continue
+            if not fits(neighbor, cell, direction // 2):
+                blocked.add(neighbor)
                 continue
             parents[neighbor] = cell
             distances[neighbor] = distances[cell] + snapshot.resolution
@@ -162,7 +170,7 @@ def gain_from(snapshot, free, faces, cells, sensor, yaw, settings):
         target = snapshot.center(cell)
         if not in_view(sensor, yaw, target, settings):
             continue
-        if all(crossed in free for crossed in ray_cells(origin, snapshot.grid_point(target), snapshot.size)):
+        if ray_is_free(origin, snapshot.grid_point(target), snapshot.size, free):
             visible_unknown.update(neighbor for neighbor in faces[cell]
                                    if in_view(sensor, yaw, snapshot.center(neighbor), settings))
     return len(visible_unknown)
@@ -176,6 +184,22 @@ def recover_path(snapshot, parents, start, goal):
         cell = parents[cell]
     route = tuple(reversed(reversed_path))
     return route if route[0] == start else (start,) + route
+
+
+def closest_views(allowed, distances, target, settings, view_cost):
+    best = []
+    for cell, station in allowed.items():
+        # Allowed centers retain breadth-first order. Travel is a lower bound
+        # on the score, including heading cost and sensor-to-target distance.
+        if len(best) == settings.max_viewpoints and distances[cell] > best[-1][0]:
+            break
+        yaw, sensor = viewing_pose(station, target, settings)
+        if in_view(sensor, yaw, target, settings):
+            cost = view_cost(cell, yaw)
+            insort(best, (cost + 0.25 * dist(sensor, target), cell, yaw, sensor, cost))
+            if len(best) > settings.max_viewpoints:
+                best.pop()
+    return best
 
 
 def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *,
@@ -217,15 +241,8 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     ranked = []
     viable_groups = set()
     for group_index, group in enumerate(candidates):
-        def nearby():
-            for cell, station in allowed.items():
-                yaw, sensor = viewing_pose(station, group.center, settings)
-                if in_view(sensor, yaw, group.center, settings):
-                    cost = view_cost(cell, yaw)
-                    yield cost + 0.25 * dist(sensor, group.center), cell, yaw, sensor, cost
-
         views = [(1, cell, yaw, sensor, cost)
-                 for _, cell, yaw, sensor, cost in nsmallest(settings.max_viewpoints, nearby())]
+                 for _, cell, yaw, sensor, cost in closest_views(allowed, distances, group.center, settings, view_cost)]
         if retain:
             yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
             views.append((0, preferred.cell, yaw, sensor, view_cost(preferred.cell, yaw)))

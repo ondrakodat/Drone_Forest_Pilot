@@ -518,6 +518,23 @@ slower headless simulation. The candidate's own execution window still
 bounds its permission.
 [Recorded behavior](../docs/development-environment.md#live-exploration-in-px4-sitl)
 
+### Benchmark frontier search
+
+With the current ROS workspace built and sourced, compare it with the
+frontier search from before the reachability and visibility changes.
+
+```sh
+mkdir -p logs
+git show 6aa1372:ros2_ws/src/forestpilot_exploration/forestpilot_exploration/frontiers.py > logs/frontiers-baseline.py
+python3 scripts/phase7/benchmark-frontiers.py --reference logs/frontiers-baseline.py
+```
+
+The benchmark runs four poses on each of three generated 3D maps. It clears
+the frontier geometry cache between samples and compares the complete search
+outputs. Reachability reuses the known-free overlap with a neighboring
+envelope. Viewpoint selection skips centers that cannot beat the retained
+scores, and visibility uses the shared native voxel ray traversal.
+
 ### Repeat warehouse checks
 
 After building the ROS image and pulling the SITL image as described above,
@@ -595,6 +612,8 @@ observed simulation-clock to wall-clock ratio, fused map updates, recorded
 sensor age at map-diagnostic receipt and wall-clock diagnostic-to-candidate
 latency for matching map revisions. The two ROS topics can arrive out of
 order. Only nonnegative matched intervals contribute to the latency summary.
+The probe also counts goal revisions and exploration status reports to show
+whether processing reached goal selection before planning.
 
 ## Fly the prepared test course
 
