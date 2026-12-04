@@ -148,6 +148,7 @@ public:
     prime_timeout_ = duration("prime_timeout_sec", 8.0);
     allow_handoff_ = declare_parameter<bool>("allow_handoff", false);
     allow_map_revalidation_ = declare_parameter<bool>("allow_map_revalidation", false);
+    velocity_feedforward_ = declare_parameter<bool>("velocity_feedforward", false);
 
     diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "vehicle/offboard/diagnostics", 10);
@@ -693,7 +694,7 @@ private:
     }
     if (status.nav_state == kOffboard && !pending_) {
       Setpoint setpoint;
-      if (!trajectory_.sample(tick, session_->alignment, setpoint)) {
+      if (!trajectory_.sample(tick, session_->alignment, setpoint, nullptr, velocity_feedforward_)) {
         return "trajectory execution window has ended or has not started";
       }
       if (distance({setpoint.position[0], setpoint.position[1], setpoint.position[2]},
@@ -774,6 +775,7 @@ private:
   bool owns_mode_{false};
   bool allow_handoff_{false};
   bool allow_map_revalidation_{false};
+  bool velocity_feedforward_{false};
   std::atomic<bool> epoch_changed_{false};
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
   rclcpp::Publisher<Heartbeat>::SharedPtr heartbeat_;

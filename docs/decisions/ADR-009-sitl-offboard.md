@@ -21,6 +21,11 @@ occupancy revision.
   lease. Stream positions only after the service acknowledgement and
   matching PX4 mode telemetry. Sample the cleared straight segments at
   the current ROS time. Send position and heading setpoints in PX4 NED.
+- The prepared forest tests enable `velocity_feedforward`. The C++ adapter
+  interpolates the cleared candidate's velocity, rotates it into PX4 NED
+  and sends it alongside the position setpoint. PX4 applies this velocity
+  to its position controller as feed-forward.
+  [PX4 multicopter Offboard setpoints](https://docs.px4.io/v1.18/en/flight_modes/offboard)
 - Align the locally continuous ROS ENU frame with PX4's local NED
   position and heading while stationary. Check alignment against both live
   positions during execution. Estimator resets, invalid positioning or

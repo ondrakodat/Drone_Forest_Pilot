@@ -85,6 +85,22 @@ TEST(Trajectory, ValidatesBothLeaseClocksAndExactAuthority)
   EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
 }
 
+TEST(Trajectory, InterpolatesVelocityFeedforwardWithoutPositionTranslation)
+{
+  auto message = candidate();
+  message.points[0].linear_velocity.set__x(0.4).set__z(0.2);
+  message.points[1].linear_velocity.set__x(0.8).set__z(0.4);
+  const Alignment alignment{std::acos(-1.0) / 2, {5, 6, 7}, {0, 0, 0}};
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(message, "odom"));
+  px4_msgs::msg::TrajectorySetpoint output;
+  ASSERT_TRUE(trajectory.sample(1'500'000'000, alignment, output, nullptr, true));
+  EXPECT_NEAR(output.velocity[0], -0.6, 1e-6);
+  EXPECT_NEAR(output.velocity[1], 0.0, 1e-6);
+  EXPECT_NEAR(output.velocity[2], -0.3, 1e-6);
+  EXPECT_TRUE(std::isnan(output.acceleration[0]));
+}
+
 TEST(Trajectory, RejectsInvalidOrUnboundedCandidateBeforeSampling)
 {
   Trajectory trajectory;

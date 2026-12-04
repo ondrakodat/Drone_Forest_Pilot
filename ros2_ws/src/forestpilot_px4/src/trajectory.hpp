@@ -58,6 +58,7 @@ struct Trajectory
   {
     int64_t offset{};
     Vector position{};
+    Vector linear_velocity{};
     double yaw{};
   };
 
@@ -80,7 +81,7 @@ struct Trajectory
     int64_t now, int64_t max_age);
   bool sample(
     int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
-    Vector * velocity = nullptr) const;
+    Vector * velocity = nullptr, bool velocity_feedforward = false) const;
   bool continuous_with(const Trajectory & next, int64_t now, const Alignment & alignment) const;
 
 private:

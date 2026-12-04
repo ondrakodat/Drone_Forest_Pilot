@@ -112,14 +112,15 @@ bool Trajectory::load(
     const auto & point = message.points[index];
     const auto offset = stamp_ns(point.time_from_start);
     const auto position = ned_vector(point.pose.position);
+    const auto linear_velocity = ned_vector(point.linear_velocity);
     const auto yaw = ned_yaw(point.pose.orientation);
     if (offset <= previous || (index == 0 && offset != 0) || !yaw ||
-      !finite(position) || !finite(ned_vector(point.linear_velocity)) ||
+      !finite(position) || !finite(linear_velocity) ||
       !finite(ned_vector(point.linear_acceleration)))
     {
       return false;
     }
-    samples[index] = {offset, position, *yaw};
+    samples[index] = {offset, position, linear_velocity, *yaw};
     previous = offset;
   }
   if (start_ns + previous > expiry_ns) {
@@ -170,7 +171,7 @@ bool Trajectory::lease_is_live(
 
 bool Trajectory::sample(
   int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
-  Vector * velocity) const
+  Vector * velocity, bool velocity_feedforward) const
 {
   if (!includes(now)) {
     return false;
@@ -206,6 +207,21 @@ bool Trajectory::sample(
     static_cast<float>(target[0]), static_cast<float>(target[1]), static_cast<float>(target[2])};
   output.yaw = static_cast<float>(yaw);
   output.velocity.fill(nan);
+  if (velocity_feedforward) {
+    Vector planned{};
+    for (std::size_t axis = 0; axis < planned.size(); ++axis) {
+      planned[axis] = first.linear_velocity[axis] +
+        fraction * (next->linear_velocity[axis] - first.linear_velocity[axis]);
+    }
+    const auto feedforward = rotate(planned, alignment.heading);
+    for (std::size_t axis = 0; axis < feedforward.size(); ++axis) {
+      const auto speed = feedforward[axis];
+      if (!std::isfinite(speed) || std::abs(speed) > std::numeric_limits<float>::max()) {
+        return false;
+      }
+      output.velocity[axis] = static_cast<float>(speed);
+    }
+  }
   output.acceleration.fill(nan);
   output.jerk.fill(nan);
   output.yawspeed = nan;
