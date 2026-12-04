@@ -251,16 +251,19 @@ private:
         abort("planner withdrew the active trajectory", now().nanoseconds());
       } else {
         map_permission_ = {};
+        permission_.pending = {};
         clear_successor();
       }
     } else if (id > latest_candidate_) {
       latest_candidate_ = id;
       map_permission_ = {};
+      permission_.pending = {};
       clear_successor();
       candidate_ = trajectory_.load(*message, frame_) ? std::move(message) : nullptr;
     } else if (candidate_ && id == candidate_->trajectory_id && *candidate_ != *message) {
       trajectory_.count = 0;
       candidate_.reset();
+      permission_.pending = {};
       clear_successor();
       if (owns_mode_) {
         abort("trajectory content changed under the same identity", now().nanoseconds());
@@ -287,15 +290,16 @@ private:
   void receive_permission(Permission::ConstSharedPtr message)
   {
     const auto stamp = stamp_ns(message->header.stamp);
+    const auto tick = now().nanoseconds();
+    const auto steady = clock_ns<std::chrono::steady_clock>();
+    permission_.activate(trajectory_, tick);
     if (allow_map_revalidation_ && message->granted && candidate_ &&
       message->trajectory_id == trajectory_.id && message->map_revision != trajectory_.revision)
     {
-      if (message->map_revision > trajectory_.revision && stamp > permission_.stamp &&
+      if (message->map_revision > trajectory_.revision && stamp > permission_.current.stamp &&
         (!map_permission_.message || stamp > map_permission_.stamp))
       {
-        map_permission_.store(std::move(message), stamp);
-        const auto tick = now().nanoseconds();
-        const auto steady = clock_ns<std::chrono::steady_clock>();
+        map_permission_ = {std::move(message), stamp, steady};
         const auto * status = flight_status(tick, steady);
         if (!epoch_changed_.load() && tick >= last_ros_ && steady - clock_advanced_ < clock_age_ &&
           armed(status) && !status->failsafe && map_binding_mode(*status))
@@ -309,15 +313,10 @@ private:
       message->trajectory_id > candidate_->trajectory_id)
     {
       if ((!successor_permission_.message || stamp > successor_permission_.stamp) &&
-        (!permission_.message || stamp >= permission_.stamp))
+        (!permission_.current.message || stamp >= permission_.current.stamp))
       {
-        successor_permission_.store(std::move(message), stamp);
+        successor_permission_ = {std::move(message), stamp, steady};
       }
-      return;
-    }
-    if (permission_.message &&
-      (stamp < permission_.stamp || (stamp == permission_.stamp && message->granted)))
-    {
       return;
     }
     if (allow_handoff_ && message->granted && candidate_ &&
@@ -326,9 +325,10 @@ private:
       return;
     }
     const bool revoked = !message->granted;
-    permission_.store(std::move(message), stamp);
-    if (revoked && owns_mode_) {
-      abort("supervisor denied navigation permission", now().nanoseconds());
+    if (permission_.receive({std::move(message), stamp, steady}, trajectory_, frame_,
+      tick, lease_age_, kFutureTolerance) && revoked && owns_mode_)
+    {
+      abort("supervisor denied navigation permission", tick);
     }
   }
 
@@ -350,7 +350,7 @@ private:
   void try_map_rebind(int64_t tick, int64_t steady)
   {
     if (!map_permission_.message || steady - map_permission_.received >= lease_age_ ||
-      map_permission_.stamp <= permission_.stamp || !authorized(tick, steady) ||
+      map_permission_.stamp <= permission_.current.stamp || !authorized(tick, steady) ||
       !trajectory_.rebind(*map_permission_.message, frame_, tick, lease_age_))
     {
       return;
@@ -358,7 +358,7 @@ private:
     if (successor_ && successor_trajectory_.revision != trajectory_.revision) {
       clear_successor();
     }
-    permission_ = std::move(map_permission_);
+    permission_.bind(std::move(map_permission_));
     map_permission_ = {};
     report("map_revalidated", "accepted a renewed lease for the same trajectory", tick,
       trajectory_.revision, kOffboard);
@@ -375,7 +375,7 @@ private:
     }
     trajectory_ = successor_trajectory_;
     candidate_ = std::move(successor_);
-    permission_ = std::move(successor_permission_);
+    permission_.bind(std::move(successor_permission_));
     clear_successor();
     report("handoff", "accepted continuous trajectory successor", tick, trajectory_.id, kOffboard);
   }
@@ -398,8 +398,8 @@ private:
 
   bool authorized(int64_t tick, int64_t steady) const
   {
-    return permission_.message &&
-           trajectory_.allows(*permission_.message, frame_, tick, steady - permission_.received, lease_age_);
+    const auto & lease = permission_.current;
+    return lease.message && trajectory_.allows(*lease.message, frame_, tick, steady - lease.received, lease_age_);
   }
 
   const Status * flight_status(int64_t tick, int64_t steady) const
@@ -444,6 +444,7 @@ private:
   {
     const auto tick = now().nanoseconds();
     const auto steady = clock_ns<std::chrono::steady_clock>();
+    permission_.activate(trajectory_, tick);
     const auto * status = flight_status(tick, steady);
     if (epoch_changed_.load() || clock_advanced_ == 0 || steady - clock_advanced_ >= clock_age_) {
       reply.message = "simulation clock is not advancing";
@@ -477,7 +478,7 @@ private:
 
   void report(
     const char * outcome, const std::string & detail, int64_t tick, uint64_t id, uint8_t mode,
-    bool warning = false, const Latest<Permission> * unbound_map_permission = nullptr)
+    bool warning = false, const PermissionReceipt * unbound_map_permission = nullptr)
   {
     diagnostic_msgs::msg::DiagnosticArray message;
     message.header.stamp = rclcpp::Time(tick, RCL_ROS_TIME);
@@ -502,13 +503,13 @@ private:
 
   void add_inhibition_trace(
     diagnostic_msgs::msg::DiagnosticStatus & status, int64_t tick,
-    const Latest<Permission> & unbound_map_permission) const
+    const PermissionReceipt & unbound_map_permission) const
   {
     const auto add = [&status](const std::string & key, auto value) {
         status.values.emplace_back().set__key(key).set__value(std::to_string(value));
       };
     const auto add_permission = [&status, &add](
-        const std::string & prefix, const Latest<Permission> & permission) {
+        const std::string & prefix, const PermissionReceipt & permission) {
         add(prefix + "_present", static_cast<bool>(permission.message));
         if (permission.message) {
           add(prefix + "_trajectory_id", permission.message->trajectory_id);
@@ -526,7 +527,8 @@ private:
     add("candidate_present", static_cast<bool>(candidate_));
     add("trajectory_contains_ros_now", trajectory_.includes(tick));
     add("lease_timeout_ns", lease_age_);
-    add_permission("permission", permission_);
+    add_permission("permission", permission_.current);
+    add_permission("early_permission", permission_.pending);
     add_permission("pending_permission", unbound_map_permission);
   }
 
@@ -551,6 +553,7 @@ private:
         trace_inhibition_ ? &unbound_map_permission : nullptr);
       session_.reset();
     }
+    permission_.pending = {};
     if (pending_ && pending_->mode == kOffboard) {
       cancel_command();
     }
@@ -767,6 +770,7 @@ private:
       abort("simulation clock stopped", tick);
       return;
     }
+    permission_.activate(trajectory_, tick);
     const auto * status = flight_status(tick, steady);
     poll_command(status, tick, steady);
     if (!armed(status) || status->failsafe) {
@@ -797,14 +801,14 @@ private:
   Latest<Local> local_;
   Latest<Land> land_;
   Latest<Odometry> odometry_;
-  Latest<Permission> permission_;
-  Latest<Permission> map_permission_;
+  BoundPermission permission_;
+  PermissionReceipt map_permission_;
   Latest<Response> response_;
   Candidate::ConstSharedPtr candidate_;
   Trajectory trajectory_;
   Candidate::ConstSharedPtr successor_;
   Trajectory successor_trajectory_;
-  Latest<Permission> successor_permission_;
+  PermissionReceipt successor_permission_;
   std::optional<Session> session_;
   std::optional<ModeCommand> pending_;
   uint64_t latest_candidate_{}, latest_request_{}, sent_request_{}, last_session_{}, last_output_{};

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <memory>
 
 #include "gtest/gtest.h"
 
@@ -25,6 +26,86 @@ Candidate candidate()
   message.points[1].pose.orientation.w = -1.0;
   message.points[1].time_from_start.sec = 1;
   return message;
+}
+
+PermissionReceipt receipt(
+  int32_t issued_ns, int32_t expires_ns, int64_t received, bool granted = true)
+{
+  auto lease = std::make_shared<Permission>();
+  lease->header.set__frame_id("odom");
+  lease->header.stamp.set__sec(1).set__nanosec(issued_ns);
+  lease->expires_at.set__sec(1).set__nanosec(expires_ns);
+  lease->set__trajectory_id(10).set__map_revision(17).set__granted(granted);
+  return {lease, stamp_ns(lease->header.stamp), received};
+}
+
+TEST(BoundPermission, KeepsCurrentGrantUntilAnEarlyRenewalCanBeUsed)
+{
+  constexpr auto max_age = 250'000'000LL;
+  constexpr auto window = 50'000'000LL;
+  constexpr auto tick = 1'100'000'000LL;
+  constexpr auto ready = 1'104'000'000LL;
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(candidate(), "odom"));
+  BoundPermission authority;
+  ASSERT_TRUE(authority.receive(receipt(20'000'000, 220'000'000, 400), trajectory, "odom",
+    tick, max_age, window));
+  EXPECT_FALSE(authority.receive(receipt(104'000'000, 304'000'000, 500), trajectory, "odom",
+    tick, max_age, window));
+  ASSERT_TRUE(authority.pending.message);
+  ASSERT_TRUE(authority.current.message);
+  EXPECT_FALSE(trajectory.allows(*authority.pending.message, "odom", tick, 0, max_age));
+  EXPECT_TRUE(trajectory.allows(*authority.current.message, "odom", tick, 100, max_age));
+  EXPECT_EQ(authority.current.received, 400);
+
+  authority.activate(trajectory, ready - 1);
+  EXPECT_EQ(authority.current.received, 400);
+  authority.activate(trajectory, ready);
+  EXPECT_TRUE(trajectory.allows(*authority.current.message, "odom", ready, 0, max_age));
+  EXPECT_EQ(authority.current.received, 500);
+  EXPECT_FALSE(authority.pending.message);
+}
+
+TEST(BoundPermission, HoldsThePriorDeadlineAndDiscardsQueuedRenewalOnDenial)
+{
+  constexpr auto max_age = 250'000'000LL;
+  constexpr auto window = 50'000'000LL;
+  constexpr auto tick = 1'100'000'000LL;
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(candidate(), "odom"));
+  BoundPermission authority;
+  ASSERT_TRUE(authority.receive(receipt(20'000'000, 102'000'000, 400), trajectory, "odom",
+    tick, max_age, window));
+  EXPECT_FALSE(authority.receive(receipt(104'000'000, 304'000'000, 500), trajectory, "odom",
+    tick, max_age, window));
+  authority.activate(trajectory, tick + 2'000'000);
+  EXPECT_FALSE(trajectory.allows(*authority.current.message, "odom", tick + 2'000'000, 100, max_age));
+  ASSERT_TRUE(authority.receive(receipt(103'000'000, 103'000'000, 600, false), trajectory, "odom",
+    tick + 2'000'000, max_age, window));
+  authority.activate(trajectory, tick + 4'000'000);
+  EXPECT_FALSE(authority.current.message->granted);
+  EXPECT_FALSE(authority.pending.message);
+}
+
+TEST(BoundPermission, DoesNotReuseRenewalsAcrossMapBindings)
+{
+  constexpr auto max_age = 250'000'000LL;
+  constexpr auto window = 50'000'000LL;
+  constexpr auto tick = 1'100'000'000LL;
+  Trajectory trajectory;
+  ASSERT_TRUE(trajectory.load(candidate(), "odom"));
+  BoundPermission authority;
+  authority.bind(receipt(20'000'000, 220'000'000, 400));
+  EXPECT_FALSE(authority.receive(receipt(104'000'000, 304'000'000, 500), trajectory, "odom",
+    tick, max_age, window));
+
+  auto new_map_grant = std::make_shared<Permission>(*authority.current.message);
+  new_map_grant->map_revision = 18;
+  ASSERT_TRUE(trajectory.rebind(*new_map_grant, "odom", tick, max_age));
+  authority.bind({new_map_grant, authority.current.stamp, 600});
+  authority.activate(trajectory, tick + 4'000'000);
+  EXPECT_EQ(authority.current.message->map_revision, 18u);
+  EXPECT_FALSE(authority.pending.message);
 }
 
 TEST(Trajectory, AlignsFramesAndInterpolatesAcrossQuaternionSigns)

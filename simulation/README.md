@@ -603,6 +603,8 @@ monotonic receipt time and denial detail for each stored message. The event
 states whether the planner withdrew the trajectory, the supervisor denied
 permission, or a periodic check stopped the session. It also records whether
 the candidate was still present and the trajectory covered the current ROS time.
+If a renewal was waiting for ROS time to reach its issue timestamp,
+the adapter records it in the `early_permission` fields of the same event.
 
 For `live-explore` and `live-obstacle`, the mission transitions in
 `check.log` identify which exploration input caused an automatic pause.

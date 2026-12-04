@@ -975,6 +975,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Record the planner's reason and input timestamps when it withdraws an active candidate.
 - [x] Queue early healthy reports in the supervisor while enforcing the original permission deadlines.
 - [x] Preserve the active exploration target while a valid localization pose waits for the ROS clock.
+- [x] Keep the original PX4 permission deadline while a same-revision renewal waits for the ROS clock.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.

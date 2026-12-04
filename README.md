@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 111 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and input timing in planning, exploration and safety supervision. |
+| ROS 2 Jazzy workspace | 12 packages checked and 114 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons, input timing and permission renewal. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -407,6 +407,26 @@ early pose. Two adapters inhibited motion with a matching renewal issued
 4 ms ahead of their ROS clocks. The third stopped after an explicit
 supervisor denial, entered Hold, and timed out waiting for landing
 confirmation.
+
+#### PX4 permission renewal timing
+
+The adapter keeps a valid renewal issued up to 50 ms ahead for the
+currently bound trajectory and map revision until its ROS clock reaches
+the issue timestamp. During that interval the previous grant can authorize
+setpoints up to its original deadline. A denial clears the queued
+renewal and the adapter inhibits the session. A change of trajectory or
+map binding also clears the queue.
+
+The regression tests reproduce the observed 4 ms offset and verify
+the original deadline, immediate denial, and binding changes. All 114
+ROS regression tests passed.
+
+With the same two-core, 1 GiB, 20 ms CPU quota period and half-speed
+warehouse profile, two of three runs reached their observation pose,
+confirmed Hold, and landed. Peak ROS memory was 802.1–802.6 MiB. The
+third run stayed in Hold because no frontier remained authorized
+across two revisions, then landed and disarmed. Both successful flights
+stopped at the planned exploration pause with a matching grant.
 
 ## Quick start
 

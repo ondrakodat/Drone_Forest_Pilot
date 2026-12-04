@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace forestpilot_px4
 {
@@ -239,6 +240,49 @@ bool Trajectory::continuous_with(
                   {incoming.position[0], incoming.position[1], incoming.position[2]}) <= 0.1 &&
          std::abs(wrap(incoming.yaw - outgoing.yaw)) <= 0.1 &&
          distance(outgoing_velocity, incoming_velocity) <= 0.2;
+}
+
+bool BoundPermission::receive(
+  PermissionReceipt incoming, const Trajectory & trajectory, std::string_view frame,
+  int64_t now, int64_t max_age, int64_t early_window)
+{
+  const bool granted = incoming.message->granted;
+  if (current.message &&
+    (incoming.stamp < current.stamp || (incoming.stamp == current.stamp && granted)))
+  {
+    return false;
+  }
+  if (granted && incoming.stamp > now && incoming.stamp - now <= early_window &&
+    trajectory.allows(*incoming.message, frame, incoming.stamp, 0, max_age))
+  {
+    if (!pending.message || incoming.stamp > pending.stamp) {
+      pending = std::move(incoming);
+    }
+    return false;
+  }
+  if (!granted || incoming.stamp >= pending.stamp) {
+    pending = {};
+  }
+  current = std::move(incoming);
+  return true;
+}
+
+void BoundPermission::activate(const Trajectory & trajectory, int64_t now)
+{
+  if (pending.message && pending.stamp <= now) {
+    if (pending.message->trajectory_id == trajectory.id &&
+      pending.message->map_revision == trajectory.revision && pending.stamp > current.stamp)
+    {
+      current = std::move(pending);
+    }
+    pending = {};
+  }
+}
+
+void BoundPermission::bind(PermissionReceipt receipt)
+{
+  current = std::move(receipt);
+  pending = {};
 }
 
 }  // namespace forestpilot_px4

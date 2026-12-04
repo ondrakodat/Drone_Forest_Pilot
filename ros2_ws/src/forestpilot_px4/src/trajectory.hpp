@@ -90,6 +90,25 @@ private:
     int64_t now, int64_t receipt_age, int64_t max_age) const;
 };
 
+struct PermissionReceipt
+{
+  forestpilot_interfaces::msg::NavigationPermission::ConstSharedPtr message;
+  int64_t stamp{};
+  int64_t received{};
+};
+
+struct BoundPermission
+{
+  PermissionReceipt current;
+  PermissionReceipt pending;
+
+  bool receive(
+    PermissionReceipt incoming, const Trajectory & trajectory, std::string_view frame,
+    int64_t now, int64_t max_age, int64_t early_window);
+  void activate(const Trajectory & trajectory, int64_t now);
+  void bind(PermissionReceipt receipt);
+};
+
 }  // namespace forestpilot_px4
 
 #endif  // FORESTPILOT_PX4__TRAJECTORY_HPP_
