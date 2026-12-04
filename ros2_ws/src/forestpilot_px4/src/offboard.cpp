@@ -148,6 +148,7 @@ public:
     prime_timeout_ = duration("prime_timeout_sec", 8.0);
     allow_handoff_ = declare_parameter<bool>("allow_handoff", false);
     allow_map_revalidation_ = declare_parameter<bool>("allow_map_revalidation", false);
+    trace_inhibition_ = declare_parameter<bool>("trace_inhibition", false);
     velocity_feedforward_ = declare_parameter<bool>("velocity_feedforward", false);
 
     diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
@@ -246,10 +247,11 @@ private:
     if (!id) {
       trajectory_.count = 0;
       candidate_.reset();
-      map_permission_ = {};
-      clear_successor();
       if (owns_mode_) {
-        abort("matching navigation permission was lost or expired", now().nanoseconds());
+        abort("planner withdrew the active trajectory", now().nanoseconds());
+      } else {
+        map_permission_ = {};
+        clear_successor();
       }
     } else if (id > latest_candidate_) {
       latest_candidate_ = id;
@@ -326,7 +328,7 @@ private:
     const bool revoked = !message->granted;
     permission_.store(std::move(message), stamp);
     if (revoked && owns_mode_) {
-      abort("matching navigation permission was lost or expired", now().nanoseconds());
+      abort("supervisor denied navigation permission", now().nanoseconds());
     }
   }
 
@@ -475,7 +477,7 @@ private:
 
   void report(
     const char * outcome, const std::string & detail, int64_t tick, uint64_t id, uint8_t mode,
-    bool warning = false)
+    bool warning = false, const Latest<Permission> * unbound_map_permission = nullptr)
   {
     diagnostic_msgs::msg::DiagnosticArray message;
     message.header.stamp = rclcpp::Time(tick, RCL_ROS_TIME);
@@ -487,12 +489,45 @@ private:
     status.values[0].set__key("outcome").set__value(outcome);
     status.values[1].set__key("request_id").set__value(std::to_string(id));
     status.values[2].set__key("requested_mode").set__value(std::to_string(mode));
+    if (unbound_map_permission) {
+      add_inhibition_trace(status, tick, *unbound_map_permission);
+    }
     diagnostics_->publish(message);
     if (warning) {
       RCLCPP_WARN(get_logger(), "%s", detail.c_str());
     } else {
       RCLCPP_INFO(get_logger(), "%s", detail.c_str());
     }
+  }
+
+  void add_inhibition_trace(
+    diagnostic_msgs::msg::DiagnosticStatus & status, int64_t tick,
+    const Latest<Permission> & unbound_map_permission) const
+  {
+    const auto add = [&status](const std::string & key, auto value) {
+        status.values.emplace_back().set__key(key).set__value(std::to_string(value));
+      };
+    const auto add_permission = [&status, &add](
+        const std::string & prefix, const Latest<Permission> & permission) {
+        add(prefix + "_present", static_cast<bool>(permission.message));
+        if (permission.message) {
+          add(prefix + "_trajectory_id", permission.message->trajectory_id);
+          add(prefix + "_map_revision", permission.message->map_revision);
+          add(prefix + "_granted", permission.message->granted);
+          add(prefix + "_issued_ros_ns", permission.stamp);
+          add(prefix + "_expires_ros_ns", stamp_ns(permission.message->expires_at));
+          add(prefix + "_received_steady_ns", permission.received);
+          status.values.emplace_back().set__key(prefix + "_detail").set__value(permission.message->detail);
+        }
+      };
+    add("steady_now_ns", clock_ns<std::chrono::steady_clock>());
+    add("trajectory_id", trajectory_.id);
+    add("map_revision", trajectory_.revision);
+    add("candidate_present", static_cast<bool>(candidate_));
+    add("trajectory_contains_ros_now", trajectory_.includes(tick));
+    add("lease_timeout_ns", lease_age_);
+    add_permission("permission", permission_);
+    add_permission("pending_permission", unbound_map_permission);
   }
 
   void cancel_command()
@@ -509,9 +544,11 @@ private:
   void abort(const char * detail, int64_t tick)
   {
     clear_successor();
+    auto unbound_map_permission = std::move(map_permission_);
     map_permission_ = {};
     if (session_) {
-      report("inhibited", detail, tick, session_->identity, kOffboard, true);
+      report("inhibited", detail, tick, session_->identity, kOffboard, true,
+        trace_inhibition_ ? &unbound_map_permission : nullptr);
       session_.reset();
     }
     if (pending_ && pending_->mode == kOffboard) {
@@ -775,6 +812,7 @@ private:
   bool owns_mode_{false};
   bool allow_handoff_{false};
   bool allow_map_revalidation_{false};
+  bool trace_inhibition_{false};
   bool velocity_feedforward_{false};
   std::atomic<bool> epoch_changed_{false};
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;

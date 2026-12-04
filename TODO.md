@@ -970,6 +970,7 @@ Save experiment configurations and results so different algorithm versions can b
 - [x] Record per-revision timing from map receipt through independent clearance and adapter binding under CPU limits.
 - [x] Capture the permission and clocks observed by the planner when it rejects map revalidation.
 - [x] Retain fresh localization evidence while a newer healthy report waits for the planner's ROS clock.
+- [x] Capture the adapter's bound and pending permissions when control output is inhibited.
 - [x] Evaluate and verify C++ optimizations for voxel integration and occupancy decoding.
 - [ ] Profile CPU, memory, temperature and sensor-to-plan latency on an ARM companion computer.
 - [ ] Evaluate sensor resolution trade-offs.

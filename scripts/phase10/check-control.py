@@ -90,6 +90,7 @@ class Fixture:
         self.revalidation_samples = None
         self.revalidation_bindings = {}
         self.planner_lease_rejections = []
+        self.offboard_inhibitions = []
         if os.environ.get("FORESTPILOT_TRACE_REVALIDATION") == "true":
             self.revalidation_samples = []
             node.create_subscription(String, BASE + "safety/revalidation_timing",
@@ -125,6 +126,10 @@ class Fixture:
             self.revalidation_bindings[int(values["request_id"])] = monotonic_ns()
         if values.get("outcome") == "inhibited":
             self.inhibited_at = monotonic_ns()
+            if "steady_now_ns" in values:
+                self.offboard_inhibitions.append({**values, "detail": info.message,
+                                                  "ros_now_ns": stamp_ns(message.header.stamp),
+                                                  "probe_observed_steady_ns": self.inhibited_at})
 
     def report_revalidation_timings(self):
         for sample in self.revalidation_samples or ():
@@ -132,6 +137,8 @@ class Fixture:
             print(f"REVALIDATION_TIMING: {json.dumps(sample)}", flush=True)
         for sample in self.planner_lease_rejections:
             print(f"PLANNER_LEASE_REJECTION: {sample}", flush=True)
+        for sample in self.offboard_inhibitions:
+            print(f"OFFBOARD_INHIBITION: {json.dumps(sample)}", flush=True)
 
     def count(self, _):
         self.setpoints.append(monotonic_ns())

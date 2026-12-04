@@ -101,6 +101,7 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
     for prefix, filename, count in (
         ("REVALIDATION_TIMING: ", "revalidation-timing.jsonl", "revalidation_attempts"),
         ("PLANNER_LEASE_REJECTION: ", "planner-lease-rejections.jsonl", "planner_lease_rejections"),
+        ("OFFBOARD_INHIBITION: ", "offboard-inhibitions.jsonl", "offboard_inhibitions"),
     ):
         rows = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
         if rows:

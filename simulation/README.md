@@ -590,6 +590,14 @@ candidate, map and goal revisions, its clocks, and the last permission it
 received, including the supervisor's denial reason if present. Compare
 `steady_now_ns` with the supervisor trace on the same container clock.
 
+When the adapter inhibits a session, `offboard-inhibitions.jsonl` captures
+its decision clock, active trajectory and revision, the stored permission,
+and any newer map permission awaiting binding. It includes the ROS expiry,
+monotonic receipt time and denial detail for each stored message. The event
+states whether the planner withdrew the trajectory, the supervisor denied
+permission, or a periodic check stopped the session. It also records whether
+the candidate was still present and the trajectory covered the current ROS time.
+
 Use `--ros-cpu-period-us 20000` with `--ros-cpus` to repeat the run with
 a 20 ms Linux quota period. The runner sets the quota to preserve the same
 average CPU budget and records the effective period in `summary.jsonl`.

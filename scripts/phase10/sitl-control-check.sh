@@ -104,7 +104,8 @@ pids+=("$!")
     -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" "${command_remap[@]}" -p "allow_handoff:=$handoff" \
-    -p "allow_map_revalidation:=$revalidate" -p "velocity_feedforward:=$velocity_feedforward" >"$logs/offboard.log" 2>&1 &
+    -p "allow_map_revalidation:=$revalidate" -p "velocity_feedforward:=$velocity_feedforward" \
+    -p "trace_inhibition:=${FORESTPILOT_TRACE_REVALIDATION:-false}" >"$logs/offboard.log" 2>&1 &
 offboard=$!
 pids+=("$offboard")
 

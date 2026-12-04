@@ -286,6 +286,38 @@ equivalents and 2 GiB. Neither of the two repeats with two cores, 1 GiB and
 a 20 ms period reached the goal. The planner's recorded lease rejections
 on the updated build again concerned other trajectories.
 
+#### Adapter state when commands stop
+
+The opt-in trace now captures the permission held by the adapter at
+inhibition alongside the active trajectory, map revision and decision
+timestamp. It includes a pending map permission when one was awaiting
+binding. The trace distinguishes a planner withdrawal and a supervisor
+denial from a stop detected during the adapter's periodic session check.
+
+In the controlled `priming-map` scenario, the adapter captured a denial
+that identified an occupied voxel in the stopping envelope. The test
+observed the inhibition 6.28 ms after publishing the blocked revision,
+with zero late setpoints. PX4 confirmed Hold, landed, and disarmed.
+The controlled `motion` scenario captured a planner withdrawal with a
+matching grant that still had 168 ms of ROS validity. The test observed
+inhibition in 0.74 ms with zero late setpoints. PX4 again confirmed Hold,
+landed, and disarmed.
+
+With two logical cores, 1 GiB for ROS, and a 100 ms CPU quota period,
+one of two warehouse runs reached the goal. The other stopped after
+0.075 m of motion while exploration waited for a fresh map and confident
+localization. At the stop the adapter still held a matching grant with
+180 ms before its ROS expiry. The grant had arrived 82 ms before the
+stop, within the 250 ms receipt timeout. PX4 landed and disarmed.
+
+On the final build, a fresh run with the same limits reached its
+observation pose after 0.266 m of motion at a real-time factor of 0.499.
+ROS memory peaked at 804.4 MiB. The deliberate pause after arrival was
+recorded as a planner withdrawal with 196 ms left on the matching
+permission. PX4 confirmed Hold, landed, and disarmed.
+
+[Repeat with adapter inhibition tracing](simulation/README.md#profile-the-ros-service-under-resource-limits)
+
 ## Quick start
 
 Run these commands from the repository root in Bash or PowerShell. Use Docker
