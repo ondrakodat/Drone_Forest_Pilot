@@ -93,7 +93,7 @@ and ended with landing and disarm.
 
 | Verification | Recorded result |
 | --- | --- |
-| ROS 2 Jazzy workspace | 12 packages checked and 94 tests passed, including active trajectory tracking, obstacle rejection, frontier comparisons and localization report ordering. |
+| ROS 2 Jazzy workspace | 12 packages checked and 99 tests passed, including trajectory tracking, obstacle rejection, frontier comparisons and localization report ordering in planning and exploration. |
 | C++ voxel update replay | Depth and LiDAR median fell from 4.819 to 4.165 ms. The output map and voxel insertion order matched across all replayed revisions. |
 | Occupancy snapshot readers | At 18,152 voxels, median construction fell from 132.769 to 15.228 ms. The map and swept-clearance results matched. |
 | Native decoding of live occupancy | On 25 warehouse snapshots, median time from ROS bytes to a checked snapshot fell from 60.259 to 3.720 ms. Snapshots and clearance results matched. |
@@ -317,6 +317,36 @@ recorded as a planner withdrawal with 196 ms left on the matching
 permission. PX4 confirmed Hold, landed, and disarmed.
 
 [Repeat with adapter inhibition tracing](simulation/README.md#profile-the-ros-service-under-resource-limits)
+
+#### Exploration input timing
+
+The frontier explorer queues a healthy localization report when either of
+its ROS timestamps is ahead of the explorer's clock. Until both timestamps
+are current it uses the previous report within its original freshness
+limits. An invalid report cancels the queued update. An automatic pause
+identifies the affected input and distinguishes an invalid sample, a ROS
+timestamp problem, a receipt timeout, and excessive pose uncertainty.
+
+Controlled tests reproduced target withdrawal when either timestamp was
+20 ms ahead of the explorer's clock. Both cases retain the same target
+after the fix. The regression suite also verifies that the target is
+withdrawn when the previous report expires or localization becomes invalid.
+All 99 ROS regression tests passed.
+
+Five warehouse runs used two logical-core equivalents, 1 GiB for ROS, and
+a 0.5× simulation target. A pass required arrival, confirmed Hold,
+landing, and disarm.
+
+| CPU quota period | Flights passed | Observed simulation rate | Peak ROS memory |
+| ---: | ---: | ---: | ---: |
+| 100 ms | 1 / 3 | 0.496–0.500× | 801.7–846.7 MiB |
+| 20 ms | 1 / 2 | 0.498× | 802.4–803.4 MiB |
+
+Two unsuccessful runs stopped after the planner withdrew the active
+trajectory, with 164 and 180 ms of ROS validity still left on the adapter's
+matching permission. The explorer had acknowledged navigation in both runs.
+The third unsuccessful run never started Offboard and reported vehicle
+link loss while armed. All five runs landed and disarmed.
 
 ## Quick start
 

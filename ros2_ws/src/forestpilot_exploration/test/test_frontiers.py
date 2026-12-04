@@ -6,6 +6,7 @@ from math import dist, pi
 import pytest
 import rclpy
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped
+from rclpy.time import Time
 from std_srvs.srv import Trigger
 from forestpilot_interfaces.msg import InputStatus, MissionStatus, OccupancyGrid3D, OccupancyVoxel
 from forestpilot_interfaces.srv import CheckClearance
@@ -208,3 +209,105 @@ def test_selected_bounded_goal_rechecks_new_map_before_the_next_timer_tick(explo
     explorer.receive_map(blocked)
     assert explorer.selection is None
     assert explorer.mission.state == MissionStatus.REPLANNING
+
+
+@pytest.fixture
+def active_explorer(explorer, monkeypatch):
+    clock = {"ros": 5_000_000_000, "steady": 10_000_000_000}
+    monkeypatch.setattr(explorer.get_clock(), "now", lambda: Time(nanoseconds=clock["ros"]))
+    monkeypatch.setattr(explorer.steady, "now", lambda: Time(nanoseconds=clock["steady"]))
+    stamp = explorer.header().stamp
+    pose = PoseWithCovarianceStamped(header=explorer.header())
+    pose.pose.pose.position = Point(x=2.25, y=3.5, z=3.5)
+    pose.pose.pose.orientation.w = 1.0
+    explorer.receive_pose(pose)
+    explorer.receive_health(InputStatus(
+        header=explorer.header(), input_name="localization", state=InputStatus.VALID,
+        last_valid_stamp=stamp,
+    ))
+    snapshot = corridor_map()
+    snapshot.header.stamp = stamp
+    explorer.receive_map(snapshot)
+    assert explorer.command("start", Trigger.Request(), Trigger.Response()).success
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.TARGET_SELECTED
+    return explorer, clock
+
+
+@pytest.mark.parametrize("early_stamp", ["header", "acquisition"])
+def test_early_healthy_localization_does_not_withdraw_fresh_target(active_explorer, early_stamp):
+    explorer, clock = active_explorer
+    target_id = explorer.mission.target_id
+    header = explorer.header()
+    sample_stamp = header.stamp
+    next_tick = Time(nanoseconds=clock["ros"] + 20_000_000).to_msg()
+    if early_stamp == "header":
+        header.stamp = next_tick
+    else:
+        sample_stamp = next_tick
+    update = InputStatus(
+        header=header, input_name="localization", state=InputStatus.VALID, last_valid_stamp=sample_stamp,
+    )
+    explorer.receive_health(update)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.TARGET_SELECTED
+    assert explorer.mission.target_id == target_id
+
+    clock["ros"] += 20_000_000
+    explorer.update()
+    assert explorer.health[0] == update
+    assert explorer.mission.target_id == target_id
+
+
+@pytest.mark.parametrize(("clock_name", "detail"), [
+    ("ros", "localization health report expired on the ROS clock"),
+    ("steady", "localization health report exceeded the receipt timeout"),
+])
+def test_early_health_does_not_extend_previous_report(active_explorer, monkeypatch, clock_name, detail):
+    explorer, clock = active_explorer
+    status = []
+    monkeypatch.setattr(explorer, "publish_status", status.append)
+    future = explorer.header()
+    future.stamp = Time(nanoseconds=clock["ros"] + 2 * explorer.max_age).to_msg()
+    explorer.receive_health(InputStatus(
+        header=future, input_name="localization", state=InputStatus.VALID,
+        last_valid_stamp=future.stamp,
+    ))
+    clock[clock_name] += explorer.max_age + 1
+    pose = explorer.pose[0]
+    pose.header = explorer.header()
+    explorer.receive_pose(pose)
+    latest = corridor_map()
+    latest.revision += 1
+    latest.header.stamp = pose.header.stamp
+    explorer.receive_map(latest)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.PAUSED
+    assert explorer.mission.target_id == 0
+    assert status[-1] == detail
+
+
+def test_invalid_localization_cancels_pending_healthy_report(active_explorer, monkeypatch):
+    explorer, clock = active_explorer
+    status = []
+    monkeypatch.setattr(explorer, "publish_status", status.append)
+    future = explorer.header()
+    future.stamp = Time(nanoseconds=clock["ros"] + 20_000_000).to_msg()
+    explorer.receive_health(InputStatus(
+        header=future, input_name="localization", state=InputStatus.VALID,
+        last_valid_stamp=future.stamp,
+    ))
+    invalid = InputStatus(
+        header=explorer.header(), input_name="localization", state=InputStatus.INVALID,
+        detail="pose relay rejected the sample",
+    )
+    explorer.receive_health(invalid)
+    explorer.update()
+    assert explorer.mission.state == MissionStatus.PAUSED
+    assert explorer.mission.target_id == 0
+    assert status[-1] == "localization health is invalid (pose relay rejected the sample)"
+
+    clock["ros"] += 20_000_000
+    explorer.update()
+    assert explorer.health[0] == invalid
+    assert explorer.mission.state == MissionStatus.PAUSED

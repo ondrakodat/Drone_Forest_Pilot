@@ -66,7 +66,7 @@ class FrontierExplorer(Node):
         self.stagnation = round(seconds_parameter(self, "stagnation_sec", 30.0) * SECOND_NS)
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.mission = Mission()
-        self.map = self.pose = self.health = None
+        self.map = self.pose = self.health = self.pending_health = None
         self.last_revision = 0
         self.target_counter = 0
         self.selection = None
@@ -111,7 +111,7 @@ class FrontierExplorer(Node):
         return Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
 
     def reset_epoch(self, _):
-        self.map = self.pose = self.health = None
+        self.map = self.pose = self.health = self.pending_health = None
         self.excluded.clear()
         self.max_observed = 0
         self.clock_reset_pending = True
@@ -142,34 +142,75 @@ class FrontierExplorer(Node):
         self.pose = (msg, self.steady.now().nanoseconds)
 
     def receive_health(self, msg):
-        if msg.input_name == "localization":
-            self.health = (msg, self.steady.now().nanoseconds)
+        if msg.input_name != "localization":
+            return
+        now = self.get_clock().now().nanoseconds
+        self.activate_health(now)
+        received = msg, self.steady.now().nanoseconds
+        report_stamp = stamp_ns(msg.header.stamp)
+        sample_stamp = stamp_ns(msg.last_valid_stamp)
+        ready_at = max(report_stamp, sample_stamp)
+        if msg.state == InputStatus.VALID and report_stamp > 0 and sample_stamp > 0 and ready_at > now:
+            self.pending_health = ready_at, received
+        else:
+            self.health = received
+            self.pending_health = None
 
-    def fresh(self, stamp, receipt, now, steady_now):
-        return 0 < stamp <= now and now - stamp <= self.max_age and steady_now - receipt <= self.max_age
+    def activate_health(self, now):
+        if self.pending_health is not None and self.pending_health[0] <= now:
+            self.health = self.pending_health[1]
+            self.pending_health = None
+
+    def timestamp_issue(self, stamp, receipt, now, steady_now):
+        if stamp <= 0:
+            return "has an invalid ROS timestamp"
+        if stamp > now:
+            return "has a future ROS timestamp"
+        if now - stamp > self.max_age:
+            return "expired on the ROS clock"
+        if steady_now - receipt > self.max_age:
+            return "exceeded the receipt timeout"
+        return ""
 
     def inputs(self, now, steady_now):
-        if self.map is None or self.pose is None or self.health is None:
-            return None
+        self.activate_health(now)
+        if self.map is None:
+            return None, "occupancy map is missing"
+        if self.pose is None:
+            return None, "localization pose is missing"
+        if self.health is None:
+            if self.pending_health is not None:
+                return None, "localization health report has a future ROS timestamp"
+            return None, "localization health report is missing"
         snapshot, map_at = self.map
         pose, pose_at = self.pose
         health, health_at = self.health
-        if (not snapshot.observed_count or pose.header.frame_id != self.frame or health.state != InputStatus.VALID
-                or not self.fresh(snapshot.stamp, map_at, now, steady_now)
-                or not self.fresh(stamp_ns(pose.header.stamp), pose_at, now, steady_now)
-                or not self.fresh(stamp_ns(health.header.stamp), health_at, now, steady_now)
-                or not self.fresh(stamp_ns(health.last_valid_stamp), health_at, now, steady_now)):
-            return None
+        if not snapshot.observed_count:
+            return None, "occupancy map has no observed cells"
+        if pose.header.frame_id != self.frame:
+            return None, "localization pose is in the wrong frame"
+        if health.state != InputStatus.VALID:
+            return None, f"localization health is invalid ({health.detail or health.state})"
+        for source, stamp, received in (
+            ("occupancy map", snapshot.stamp, map_at),
+            ("localization pose", stamp_ns(pose.header.stamp), pose_at),
+            ("localization health report", stamp_ns(health.header.stamp), health_at),
+            ("last valid localization sample", stamp_ns(health.last_valid_stamp), health_at),
+        ):
+            issue = self.timestamp_issue(stamp, received, now, steady_now)
+            if issue:
+                return None, f"{source} {issue}"
         covariance = pose.pose.covariance[0::7]
         location = position_of(pose)
         if (not all(isfinite(value) and value >= 0 for value in covariance)
                 or not all(isfinite(value) for value in location)
                 or not is_unit_quaternion(pose.pose.pose.orientation)):
-            return None
+            return None, "localization pose or covariance is invalid"
         sigma = sqrt(max(covariance[:3]))
         if sigma > self.position_stddev or sqrt(max(covariance[3:])) > self.attitude_stddev:
-            return None
-        return snapshot, pose, vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
+            return None, "localization pose exceeds the uncertainty limit"
+        padding = vehicle_padding(self.dimensions, self.margin, max(self.uncertainty, 2 * sigma))
+        return (snapshot, pose, padding), ""
 
     def publish_status(self, detail):
         self.status.publish(State(header=self.header(), state=self.mission.state, target_id=self.mission.target_id, detail=detail))
@@ -246,9 +287,9 @@ class FrontierExplorer(Node):
             return
         now = self.get_clock().now().nanoseconds
         steady_now = self.steady.now().nanoseconds
-        if not self.fresh(stamp_ns(msg.header.stamp), steady_now, now, steady_now):
+        if self.timestamp_issue(stamp_ns(msg.header.stamp), steady_now, now, steady_now):
             return
-        inputs = self.inputs(now, steady_now)
+        inputs, _ = self.inputs(now, steady_now)
         if inputs is None:
             return
         _, pose, _ = inputs
@@ -310,10 +351,10 @@ class FrontierExplorer(Node):
             return
         now = self.get_clock().now().nanoseconds
         steady_now = self.steady.now().nanoseconds
-        current = self.inputs(now, steady_now)
+        current, issue = self.inputs(now, steady_now)
         if current is None:
             if not on_map and state not in (State.INITIALIZING, State.PAUSED):
-                self.pause("waiting for fresh map and confident localization", True)
+                self.pause(issue, True)
             return
         if state == State.PAUSED:
             self.mission.transition(State.INITIALIZING)
@@ -337,8 +378,9 @@ class FrontierExplorer(Node):
         result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred,
                                     navigating=navigating, heading=heading_of(pose))
         steady_now = self.steady.now().nanoseconds
-        if self.inputs(self.get_clock().now().nanoseconds, steady_now) is None:
-            self.pause("map or localization expired during frontier search", True)
+        _, issue = self.inputs(self.get_clock().now().nanoseconds, steady_now)
+        if issue:
+            self.pause(f"frontier search invalidated: {issue}", True)
             return
         if result.observation is None or result.observation.gain is not None:
             self.unavailable = result.unavailable

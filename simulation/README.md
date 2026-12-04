@@ -598,6 +598,12 @@ states whether the planner withdrew the trajectory, the supervisor denied
 permission, or a periodic check stopped the session. It also records whether
 the candidate was still present and the trajectory covered the current ROS time.
 
+For `live-explore` and `live-obstacle`, the mission transitions in
+`check.log` identify which exploration input caused an automatic pause.
+The detail distinguishes occupancy, pose, and localization health, and
+reports whether an input expired in ROS time or exceeded the local receipt
+timeout.
+
 Use `--ros-cpu-period-us 20000` with `--ros-cpus` to repeat the run with
 a 20 ms Linux quota period. The runner sets the quota to preserve the same
 average CPU budget and records the effective period in `summary.jsonl`.
