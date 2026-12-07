@@ -1,0 +1,40 @@
+{
+  "building": {
+    "title": "Průlet budovou",
+    "environment": "Chodby a místnosti",
+    "id": "FP-B01",
+    "bounds": [-5, 5, -4, 23, 3.8],
+    "doors": [[-0.8, 5.0, 1.85, 2.45], [1.43, 11.6, 1.9, 2.55], [-0.62, 16.9, 2.0, 2.5]],
+    "boxes": [
+      {"center": [-3.6, 1.2, 0.74], "size": [1.5, 3, 1.48], "kind": "cabinet"},
+      {"center": [3.65, 2.5, 0.5], "size": [1.3, 1.65, 1], "kind": "crate"},
+      {"center": [-3.3, 8.3, 0.52], "size": [2.4, 1.1, 1.04], "kind": "cabinet"},
+      {"center": [3.8, 8.9, 0.62], "size": [1.15, 2.75, 1.24], "kind": "cabinet"},
+      {"center": [-3.85, 13.9, 0.91], "size": [1.3, 2.5, 1.82], "kind": "cabinet"},
+      {"center": [3.65, 14.7, 0.53], "size": [1.5, 1.8, 1.06], "kind": "crate"},
+      {"center": [2.75, 19.65, 0.66], "size": [2.4, 1.5, 1.32], "kind": "cabinet"},
+      {"center": [-3.5, 20.25, 0.33], "size": [1.55, 1.2, 0.66], "kind": "crate"}
+    ],
+    "waypoints": [[0.35, 0, 1.45], [-0.8, 4.1, 1.48], [-0.8, 5.85, 1.48], [1.43, 10.7, 1.62], [1.43, 12.35, 1.62], [-0.62, 16.1, 1.5], [-0.62, 17.65, 1.49], [0.2, 20.1, 1.45]]
+  },
+  "course": {
+    "title": "Překážková dráha",
+    "environment": "Tréninková hala",
+    "id": "FP-O01",
+    "bounds": [-5, 5, -4, 26.5, 5.2],
+    "doors": [[-2.55, 7.55, 1.55, 3.5], [2.25, 17.05, 1.5, 3.4]],
+    "boxes": [
+      {"center": [0, 3.55, 2.17], "size": [9.8, 0.54, 0.68], "kind": "beam"},
+      {"center": [0, 11.76, 1.05], "size": [8.6, 1.38, 2.1], "kind": "hurdle"},
+      {"center": [0, 20.15, 2.13], "size": [9.8, 0.6, 0.68], "kind": "beam"}
+    ],
+    "waypoints": [[0, 0, 1.65], [0.12, 2.52, 1.12], [0, 4.35, 1.12], [-2.55, 6.62, 1.43], [-2.55, 8.62, 1.58], [-2.15, 10.55, 2.98], [-1.12, 12.8, 3.02], [0.45, 14.62, 2.85], [2.25, 16.08, 2.1], [2.25, 18.1, 1.51], [1.73, 19.5, 1.08], [1.57, 21, 1.08], [0.25, 23.2, 1.48]],
+    "checkpoints": [
+      {"y": 3.55, "label": "Podlet nízké traverzy", "detail": "První traverza začíná ve výšce 1,83 m."},
+      {"y": 7.55, "label": "Úzká brána vlevo", "detail": "Levá brána má šířku 1,55 m."},
+      {"y": 11.76, "label": "Přelet vysoké překážky", "detail": "Dron stoupá nad blok vysoký 2,10 m."},
+      {"y": 17.05, "label": "Přesun do pravé brány", "detail": "Pravá brána má šířku 1,50 m."},
+      {"y": 20.15, "label": "Klesání pod druhou traverzu", "detail": "Dolní hrana druhé traverzy je ve výšce 1,79 m."}
+    ]
+  }
+}

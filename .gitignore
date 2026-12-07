@@ -30,6 +30,10 @@ htmlcov/
 *.mcap
 *.db3
 
+# Vue flight review
+/web/node_modules/
+/web/dist/
+
 # Desktop metadata
 .DS_Store
 Thumbs.db

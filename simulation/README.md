@@ -1,5 +1,9 @@
 # ForestPilot simulation
 
+The [Vue flight player](../web/README.md) has separate offline forest,
+building and obstacle-course models. Use `record_forest_replay.py` to export
+trajectories, LiDAR samples, voxel updates and optional computation timings.
+
 ## PX4 X500 in a forest
 
 Run these commands from the repository root with an amd64 Linux Docker
@@ -686,6 +690,51 @@ latency for matching map revisions. The two ROS topics can arrive out of
 order. Only nonnegative matched intervals contribute to the latency summary.
 The probe also counts goal revisions and exploration status reports to show
 whether processing reached goal selection before planning.
+
+### Measure the 100 m speed study
+
+With a warehouse MCAP in `logs/warehouse-sensor-bag`, run these commands from the
+repository root in PowerShell. The study uses the local image that supplied the
+packaged measurement. It needs the built ROS workspace, MCAP player and native
+voxel extension in that image.
+
+```powershell
+$root = (Get-Location).Path
+$image = 'forestpilot-frontier-bounded-shortcuts:local'
+docker run --rm --init --network none --cpus 4 --memory 1g --memory-swap 1g `
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST `
+  --mount "type=bind,source=$root/logs/warehouse-sensor-bag,target=/bag,readonly" `
+  --mount "type=bind,source=$root/scripts/phase10,target=/checks,readonly" `
+  --mount "type=bind,source=$root/scripts/phase5,target=/benchmarks,readonly" `
+  --entrypoint bash $image -c 'set -e; source /opt/ros/jazzy/setup.bash; source /opt/forestpilot-px4/local_setup.bash; source /opt/forestpilot/install/local_setup.bash; ros2 bag info /bag; bash /checks/replay-warehouse-sensors.sh /bag; python3 /benchmarks/benchmark-voxel-rays.py --with-lidar --updates 80' 2>&1 |
+  Tee-Object -FilePath 'logs/100m-ros-sensor-replay.log'
+if ($LASTEXITCODE -ne 0) { throw 'Sensor replay failed' }
+
+docker run --rm --init --network none --cpus 4 --memory 1g --memory-swap 1g `
+  --mount "type=bind,source=$root/simulation,target=/simulation,readonly" `
+  --mount "type=bind,source=$root/ros2_ws/src/forestpilot_planning,target=/planner,readonly" `
+  --mount "type=bind,source=$root/ros2_ws/src/forestpilot_bringup/config,target=/config,readonly" `
+  --mount "type=bind,source=$root/logs,target=/logs,readonly" `
+  --mount "type=bind,source=$root/web/public/recordings,target=/out" `
+  --entrypoint bash $image -c 'set -e; source /opt/ros/jazzy/setup.bash; source /opt/forestpilot-px4/local_setup.bash; source /opt/forestpilot/install/local_setup.bash; PYTHONPATH=/planner:$PYTHONPATH python3 /simulation/benchmark_speed_replay.py --ros-log /logs/100m-ros-sensor-replay.log --config /config/simulation.yaml --output /out'
+```
+
+The report records the measured input and map rates, the motion limit check and
+the tested 100 m course. The delay budget adds a full mapping period to the
+measured p95 map input age and p95 diagnostic-to-candidate delay. For each of
+12 offsets of the LiDAR clock, a forward ray detects each of the three barriers.
+Idealized probes check the center and both envelope edges of a candidate passing
+lane. The model starts the planner's lateral rest-to-rest profile once a lane
+has been confirmed and the delay has elapsed. The forward speed stays fixed
+during the lateral move. The planner's braking profile handles the end wall.
+
+The two exported replays show the worst offset at the fastest passing speed
+tested and at the adjacent failing speed. A failed replay ends when the vehicle
+can no longer meet clearance or stopping criteria. The playback samples the
+trajectory at 12 Hz and includes the event poses. The exporter verifies the
+passing replay against the expanded solid boxes along every displayed line
+segment. For physical-flight evidence, use the
+[hardware requirements](../docs/hardware/hardware-requirements.md).
 
 ## Fly the prepared test course
 

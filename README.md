@@ -8,12 +8,21 @@ plan motion through observed free space. Gazebo and PX4 provide inputs
 through ROS 2 adapters. Forest layouts and an indoor warehouse exercise the
 same mapping and navigation core.
 
-[Live map](#live-map-from-px4-sitl) · [Prepared flight course](#prepared-flight-course) ·
+[Flight replay in Vue](#flight-replay-in-vue) · [Live map](#live-map-from-px4-sitl) · [Prepared flight course](#prepared-flight-course) ·
 [Prepared forest routes](#prepared-forest-routes) ·
 [Onboard camera](#onboard-camera-replay) ·
 [Test results](#verified-test-results) · [Compute budget](#onboard-compute-budget) ·
 [Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Development status](#development-status)
+
+## Flight replay in Vue
+
+Replay locally computed flights through a forest, a building and an indoor
+obstacle course from a trailing camera or FPV. The player links all four
+visualizations to the recording timeline and shows the measured cost of ray
+casting and voxel integration. It opens additional ForestPilot Replay JSON
+files directly in the browser.
+[Run the player or export a recording](web/README.md).
 
 ## Live map from PX4 SITL
 
