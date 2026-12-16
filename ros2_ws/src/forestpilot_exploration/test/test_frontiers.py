@@ -2,6 +2,7 @@ from collections import deque
 from dataclasses import replace
 from itertools import product
 from math import dist, pi
+from unittest.mock import Mock
 
 import pytest
 import rclpy
@@ -13,6 +14,7 @@ from forestpilot_interfaces.srv import CheckClearance
 from forestpilot_mapping.snapshot import CellState, OccupancySnapshot, face_neighbors
 from forestpilot_safety.collision import swept_clearance
 
+from forestpilot_exploration import frontiers
 from forestpilot_exploration.frontiers import Observation, SearchSettings, choose_observation, frontier_groups, gain_from
 from forestpilot_exploration.frontiers import closest_views, in_view, reachable_centers, viewing_pose
 from forestpilot_exploration.node import FrontierExplorer
@@ -46,23 +48,25 @@ def test_faces_group_3d_frontiers_and_exclude_map_exterior():
     assert all(neighbor[0] == 8 for unknown in faces.values() for neighbor in unknown)
 
 
-def test_reachable_faces_match_full_cube_checks_across_a_wall_and_a_hole():
+@pytest.mark.parametrize("radius", [0, 1, 2])
+def test_reachable_faces_match_full_cube_checks_across_a_wall_and_a_hole(radius):
     settings = SearchSettings()
-    start = (2.5, 3.5, 3.5)
-    center = (2, 3, 3)
-    for wall in (False, True):
+    center = (radius + 1, 3, 3)
+    for wall in ((False, True) if radius < 2 else (False,)):
         snapshot = corridor(wall=wall)
-        free = set(snapshot.indices(CellState.FREE)) - {(4, 2, 4)}
+        start = snapshot.center(center)
+        hole = (7 if radius == 2 else 4, 2, 4)
+        free = set(snapshot.indices(CellState.FREE)) - {hole}
         parents = {center: None}
         queue = deque([center])
         while queue:
             cell = queue.popleft()
             for neighbor in face_neighbors(cell):
-                envelope = product(*(range(axis - 1, axis + 2) for axis in neighbor))
+                envelope = product(*(range(axis - radius, axis + radius + 1) for axis in neighbor))
                 if neighbor not in parents and all(index in free for index in envelope):
                     parents[neighbor] = cell
                     queue.append(neighbor)
-        actual, _ = reachable_centers(snapshot, free, start, 0.74, settings)
+        actual, _ = reachable_centers(snapshot, free, start, float(radius), settings)
         assert list(actual.items()) == list(parents.items())
 
 
@@ -82,7 +86,27 @@ def test_view_search_matches_exhaustive_order_with_ties_and_heading_cost():
             if in_view(sensor, yaw, target, settings):
                 value = cost(cell, yaw)
                 exhaustive.append((value + 0.25 * dist(sensor, target), cell, yaw, sensor, value))
-        assert closest_views(allowed, distances, target, settings, cost) == sorted(exhaustive)[:2]
+        assert closest_views(allowed.items(), distances, target, settings, cost) == sorted(exhaustive)[:2]
+
+
+def test_multiple_groups_share_a_partial_search_with_the_same_result_as_full_bfs(monkeypatch):
+    snapshot = corridor(both_ends=True)
+    start = (4.5, 3.5, 3.5)
+    settings = SearchSettings(max_viewpoints=1, sensor_offset_m=(0., 0., 0.))
+    geometry = frontiers.frontier_geometry(snapshot)
+    expanded = Mock(wraps=face_neighbors)
+    monkeypatch.setattr(frontiers, "neighbors", expanded)
+    partial = choose_observation(snapshot, start, 0.74, settings, geometry=geometry)
+    assert partial.observation is not None
+    partial_count = expanded.call_count
+    expanded.reset_mock()
+
+    def exhaustive(stations, *args):
+        return closest_views(list(stations), *args)
+
+    monkeypatch.setattr(frontiers, "closest_views", exhaustive)
+    assert choose_observation(snapshot, start, 0.74, settings, geometry=geometry) == partial
+    assert 0 < partial_count < expanded.call_count
 
 
 def test_standoff_is_reachable_and_excludes_the_disconnected_frontier():
@@ -207,7 +231,10 @@ def explorer():
         rclpy.shutdown()
 
 
-def test_selected_bounded_goal_rechecks_new_map_before_the_next_timer_tick(explorer):
+@pytest.mark.parametrize("changed_map", ["wall", "origin"])
+def test_selected_bounded_goal_rechecks_new_map_before_the_next_timer_tick(explorer, monkeypatch, changed_map):
+    build_frontiers = Mock(wraps=frontiers.frontier_groups)
+    monkeypatch.setattr(frontiers, "frontier_groups", build_frontiers)
     explorer.settings = replace(explorer.settings, max_observation_distance_m=0.60)
     stamp = explorer.get_clock().now().to_msg()
     pose = PoseWithCovarianceStamped()
@@ -225,18 +252,23 @@ def test_selected_bounded_goal_rechecks_new_map_before_the_next_timer_tick(explo
     explorer.update()
     assert explorer.mission.state == MissionStatus.TARGET_SELECTED
     target_id = explorer.mission.target_id
+    assert build_frontiers.call_count == 1
 
     initial.revision += 1
     explorer.receive_map(initial)
     assert explorer.selected_revision == initial.revision
     assert explorer.mission.target_id == target_id
+    assert build_frontiers.call_count == 1
 
-    blocked = corridor_map(wall=True)
+    blocked = corridor_map(wall=changed_map == "wall")
+    if changed_map == "origin":
+        blocked.origin.x = 20.0
     blocked.header.stamp = stamp
     blocked.revision = initial.revision + 1
     explorer.receive_map(blocked)
     assert explorer.selection is None
     assert explorer.mission.state == MissionStatus.REPLANNING
+    assert build_frontiers.call_count == 2
 
 
 @pytest.fixture

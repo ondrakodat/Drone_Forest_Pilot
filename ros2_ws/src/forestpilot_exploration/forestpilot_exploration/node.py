@@ -16,7 +16,7 @@ from std_msgs.msg import ColorRGBA, Header
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker, MarkerArray
 
-from forestpilot_exploration.frontiers import SearchSettings, choose_observation
+from forestpilot_exploration.frontiers import SearchSettings, choose_observation, frontier_geometry
 from forestpilot_exploration.mission import ACTIVE, Mission
 from forestpilot_health.relay import SECOND_NS, is_unit_quaternion, run_node, seconds_parameter, stamp_ns
 from forestpilot_interfaces.msg import ExplorationFeedback, ExplorationTarget, InputStatus, OccupancyGrid3D
@@ -68,6 +68,7 @@ class FrontierExplorer(Node):
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.mission = Mission()
         self.map = self.pose = self.health = self.pending_pose = self.pending_health = None
+        self.map_frontiers = None
         self.last_revision = 0
         self.target_counter = 0
         self.selection = None
@@ -113,6 +114,7 @@ class FrontierExplorer(Node):
 
     def reset_epoch(self, _):
         self.map = self.pose = self.health = self.pending_pose = self.pending_health = None
+        self.map_frontiers = None
         self.excluded.clear()
         self.max_observed = 0
         self.clock_reset_pending = True
@@ -129,10 +131,12 @@ class FrontierExplorer(Node):
                 raise ValueError("occupancy time regressed within the current clock epoch")
         except ValueError as error:
             self.map = None
+            self.map_frontiers = None
             self.get_logger().warning(f"exploration map rejected: {error}", throttle_duration_sec=5.0)
             return
         if self.map is None or not snapshot.same_cells(self.map[0]):
             self.excluded.clear()
+            self.map_frontiers = None
         self.map = (snapshot, self.steady.now().nanoseconds)
         self.last_revision = snapshot.revision
         if (self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING)
@@ -404,8 +408,10 @@ class FrontierExplorer(Node):
                 self.last_progress = steady_now
 
         preferred = self.selection if self.mission.state in (State.TARGET_SELECTED, State.NAVIGATING) else None
+        if self.map_frontiers is None:
+            self.map_frontiers = frontier_geometry(snapshot)
         result = choose_observation(snapshot, start, padding, self.settings, self.excluded, preferred,
-                                    navigating=navigating, heading=heading_of(pose))
+                                    navigating=navigating, heading=heading_of(pose), geometry=self.map_frontiers)
         steady_now = self.steady.now().nanoseconds
         _, issue = self.inputs(self.get_clock().now().nanoseconds, steady_now)
         if issue:

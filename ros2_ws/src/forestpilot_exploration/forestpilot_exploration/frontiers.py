@@ -5,7 +5,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from heapq import nsmallest
-from itertools import product
+from itertools import chain, product, takewhile
 from math import atan2, cos, dist, floor, hypot, inf, isfinite, nextafter, pi, prod, remainder, sin, tau
 
 from forestpilot_interfaces.srv import CheckClearance
@@ -72,10 +72,10 @@ class SearchSettings:
 def frontier_groups(snapshot, free):
     unknown_faces = {}
     for cell in free:
-        adjacent = tuple(neighbor for neighbor in neighbors(cell)
-                         if neighbor not in free and snapshot.cell_state(neighbor) == CellState.UNKNOWN)
+        adjacent = [neighbor for neighbor in neighbors(cell)
+                    if neighbor not in free and snapshot.cell_state(neighbor) == CellState.UNKNOWN]
         if adjacent:
-            unknown_faces[cell] = adjacent
+            unknown_faces[cell] = tuple(adjacent)
 
     ungrouped = set(unknown_faces)
     groups = []
@@ -105,26 +105,37 @@ def frontier_geometry(snapshot):
 
 
 def reachable_centers(snapshot, free, start, padding, settings):
+    parents, distances = {}, {}
+    for _ in _walk_centers(snapshot, free, start, padding, settings, parents, distances):
+        pass
+    return parents, distances
+
+
+def _walk_centers(snapshot, free, start, padding, settings, parents, distances):
+    """Populate paths in travel order, pausing when ranking needs no more cells."""
     start_cell = snapshot.point_index(start)
     radius = floor(nextafter(padding / snapshot.resolution + 0.5, inf))
-
-    def fits(cell, previous=None, axis=0):
-        if cell not in free or any(i - radius < 0 or i + radius >= size for i, size in zip(cell, snapshot.size)):
-            return False
-        ranges = [range(i - radius, i + radius + 1) for i in cell]
-        if previous is not None:
-            # The parent envelope is already free. Only the entering face is new.
-            ranges[axis] = (cell[axis] + (cell[axis] - previous[axis]) * radius,)
-        return all(index in free for index in product(*ranges))
-
-    if start_cell is None or not fits(start_cell):
-        return {}, {}
+    if start_cell is None or any(i - radius < 0 or i + radius >= size
+                                 for i, size in zip(start_cell, snapshot.size)):
+        return
+    cube = product(*(range(i - radius, i + radius + 1) for i in start_cell))
+    if not all(index in free for index in cube):
+        return
     start_center = snapshot.center(start_cell)
     if swept_clearance(snapshot, (start, start_center), padding, settings.max_voxel_checks).code != CheckClearance.Response.CLEAR:
-        return {}, {}
+        return
 
-    parents = {start_cell: None}
-    distances = {start_cell: dist(start, start_center)}
+    parents[start_cell] = None
+    distances[start_cell] = dist(start, start_center)
+    yield start_cell
+    # Only the entering face is new. Out-of-map indices are never in free.
+    span = range(-radius, radius + 1)
+    faces = []
+    for axis in range(3):
+        for offset in (-radius, radius):
+            ranges = [span, span, span]
+            ranges[axis] = (offset,)
+            faces.append(tuple(product(*ranges)))
     blocked = set()
     queue = deque([start_cell])
     while queue and len(parents) < settings.max_search_cells:
@@ -132,15 +143,18 @@ def reachable_centers(snapshot, free, start, padding, settings):
         for direction, neighbor in enumerate(neighbors(cell)):
             if neighbor in parents or neighbor in blocked:
                 continue
-            if not fits(neighbor, cell, direction // 2):
-                blocked.add(neighbor)
-                continue
-            parents[neighbor] = cell
-            distances[neighbor] = distances[cell] + snapshot.resolution
-            queue.append(neighbor)
-            if len(parents) >= settings.max_search_cells:
-                break
-    return parents, distances
+            x, y, z = neighbor
+            for dx, dy, dz in faces[direction]:
+                if (x + dx, y + dy, z + dz) not in free:
+                    blocked.add(neighbor)
+                    break
+            else:
+                parents[neighbor] = cell
+                distances[neighbor] = distances[cell] + snapshot.resolution
+                queue.append(neighbor)
+                yield neighbor
+                if len(parents) >= settings.max_search_cells:
+                    return
 
 
 def viewing_pose(station, target, settings):
@@ -186,9 +200,9 @@ def recover_path(snapshot, parents, start, goal):
     return route if route[0] == start else (start,) + route
 
 
-def closest_views(allowed, distances, target, settings, view_cost):
+def closest_views(stations, distances, target, settings, view_cost):
     best = []
-    for cell, station in allowed.items():
+    for cell, station in stations:
         # Allowed centers retain breadth-first order. Travel is a lower bound
         # on the score, including heading cost and sensor-to-target distance.
         if len(best) == settings.max_viewpoints and distances[cell] > best[-1][0]:
@@ -203,8 +217,8 @@ def closest_views(allowed, distances, target, settings, view_cost):
 
 
 def choose_observation(snapshot, start, padding, settings, excluded=(), preferred=None, *,
-                       navigating=False, heading=None):
-    free, groups, faces = frontier_geometry(snapshot)
+                       navigating=False, heading=None, geometry=None):
+    free, groups, faces = frontier_geometry(snapshot) if geometry is None else geometry
     if not groups and snapshot.observed_count == prod(snapshot.size):
         return SearchResult(groups, completed=True, detail="all voxels in the bounded map have been observed")
 
@@ -222,14 +236,18 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
     candidates = [group for group in groups if len(group.cells) >= settings.min_cluster_cells]
     if not candidates:
         return SearchResult(groups, unavailable=len(groups), detail="no qualified frontier while unknown space remains")
-    parents, distances = reachable_centers(snapshot, free, start, padding, settings)
-    if not parents:
+    parents, distances = {}, {}
+    walk = _walk_centers(snapshot, free, start, padding, settings, parents, distances)
+    first = next(walk, None)
+    if first is None:
         return SearchResult(groups, unavailable=len(groups), detail="current vehicle envelope lacks an observed free connection")
     candidates = nsmallest(settings.max_groups, candidates,
                            key=lambda group: (dist(group.center, start), -len(group.cells), group.center))
 
-    def rank_views(allowed, travel_distances, path_to):
-        retain = preferred is not None and allowed.get(preferred.cell) == preferred.path[-1]
+    def rank_views(stations, travel_distances, path_to):
+        retained = None
+        if preferred is not None and preferred.cell not in excluded:
+            retained = next((point for cell, point in stations() if cell == preferred.cell), None)
 
         def view_cost(cell, yaw):
             travel = travel_distances[cell]
@@ -240,9 +258,9 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
         ranked = []
         for group_index, group in enumerate(candidates):
             views = [(1, cell, yaw, sensor, cost) for _, cell, yaw, sensor, cost in
-                     closest_views(allowed, travel_distances, group.center, settings, view_cost)]
-            if retain:
-                yaw, sensor = viewing_pose(allowed[preferred.cell], preferred.aim, settings)
+                     closest_views(stations(), travel_distances, group.center, settings, view_cost)]
+            if retained is not None and retained == preferred.path[-1]:
+                yaw, sensor = viewing_pose(retained, preferred.aim, settings)
                 views.append((0, preferred.cell, yaw, sensor, view_cost(preferred.cell, yaw)))
             for priority, cell, yaw, sensor, cost in views:
                 gain = gain_from(snapshot, free, faces, group.cells, sensor, yaw, settings)
@@ -269,11 +287,23 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
             return route
         return None
 
-    allowed = {cell: snapshot.center(cell) for cell in parents if cell not in excluded
-               and (distance_limit == 0.0 or distances[cell] <= distance_limit)}
-    best, viable_groups = rank_views(allowed, distances, verified_path)
+    allowed = {}
+    pending = chain((first,), walk)
+    bounded = takewhile(lambda cell: distances[cell] <= distance_limit, pending) if distance_limit else pending
+
+    def grid_stations():
+        # Replay the prefix used by earlier groups before extending the same BFS.
+        yield from allowed.items()
+        for cell in bounded:
+            if cell not in excluded:
+                allowed[cell] = snapshot.center(cell)
+                yield cell, allowed[cell]
+
+    best, viable_groups = rank_views(grid_stations, distances, verified_path)
     if best is None and distance_limit > 0:
         # A short direct path can fit the distance limit even if the grid route is longer.
+        for _ in pending:
+            pass
         shortcuts = []
         for cell, grid_distance in distances.items():
             if cell in excluded or grid_distance <= distance_limit:
@@ -292,7 +322,7 @@ def choose_observation(snapshot, start, padding, settings, excluded=(), preferre
                 direct_distances[cell] = travel
                 direct_stations[cell] = station
         if direct_stations:
-            best, viable_groups = rank_views(direct_stations, direct_distances, lambda cell: (start, direct_stations[cell]))
+            best, viable_groups = rank_views(direct_stations.items, direct_distances, lambda cell: (start, direct_stations[cell]))
 
     unavailable = len(groups) - len(viable_groups)
     detail = "selected a verified observation pose" if best else "no reachable frontier viewpoint within the search limits"
