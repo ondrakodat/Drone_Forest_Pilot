@@ -6,6 +6,7 @@ scenario=${FOREST_SCENARIO:-}
 expected_scenario=open
 case "$check" in
     live-*) expected_scenario=warehouse ;;
+    course-speed) expected_scenario=speed_track ;;
     course-*) expected_scenario=flight_course ;;
     forest-slalom) expected_scenario=forest_slalom ;;
     forest-switchback) expected_scenario=forest_switchback ;;
@@ -47,6 +48,7 @@ clearance_remap=()
 command_remap=()
 map_remap=()
 velocity_feedforward=false
+acceleration_feedforward=false
 navigation_inputs='[imu]'
 frontier_check=false
 if [[ $check == live-explore || $check == live-obstacle ]]; then
@@ -85,11 +87,22 @@ candidate_age=$fixture_age
 if [[ $frontier_check == true ]]; then
     candidate_age=30.0
 fi
-if [[ $check == forest-* ]]; then
+motion_limits=()
+tracking_limits=()
+if [[ $check == course-speed ]]; then
+    fixture_age=35.0
+    candidate_age=35.0
+    acceleration_feedforward=true
+    velocity_feedforward=true
+    motion_limits=(-p horizon_m:=105.0 -p max_speed_mps:=9.0 -p max_acceleration_mps2:=2.0
+                   -p max_start_error_m:=1.4 -p max_start_velocity_error_mps:=1.0 -p safety_margin_m:=1.1)
+    tracking_limits=(-p world_enu:=true -p max_setpoint_error_m:=1.4 -p max_alignment_error_m:=1.4)
+elif [[ $check == forest-* ]]; then
     velocity_feedforward=true
 fi
 
 "$safety/safety_supervisor" "${shared[@]}" "${odometry[@]}" "${map_remap[@]}" \
+    "${motion_limits[@]}" \
     -r health/imu:=/forestpilot/health/imu \
     -r health/depth:=/forestpilot/health/depth \
     -r health/localization:=/forestpilot/health/localization -r vehicle/state:=/forestpilot/vehicle/state \
@@ -105,6 +118,8 @@ pids+=("$!")
     -p "max_map_age_sec:=$fixture_age" >"$logs/clearance.log" 2>&1 &
 pids+=("$!")
 "$adapter/px4_sitl_offboard" "${shared[@]}" "${odometry[@]}" "${command_remap[@]}" -p "allow_handoff:=$handoff" \
+    "${tracking_limits[@]}" \
+    -p "acceleration_feedforward:=$acceleration_feedforward" \
     -p "allow_map_revalidation:=$revalidate" -p "velocity_feedforward:=$velocity_feedforward" \
     -p "trace_inhibition:=${FORESTPILOT_TRACE_REVALIDATION:-false}" >"$logs/offboard.log" 2>&1 &
 offboard=$!

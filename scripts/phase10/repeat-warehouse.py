@@ -13,9 +13,9 @@ from prepared_course import COURSE_CHECKS, FOREST_CHECKS, SPATIAL_CHECKS, TRACED
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def read_resources(compose, environment):
+def read_resources(compose, environment, service="ros"):
     result = subprocess.run(
-        [*compose, "exec", "-T", "ros", "cat", "/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/memory.max",
+        [*compose, "exec", "-T", service, "cat", "/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/memory.max",
          "/sys/fs/cgroup/memory.swap.max", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/cpu.stat",
          "/sys/fs/cgroup/memory.events"],
         cwd=ROOT, env=environment, capture_output=True, text=True, timeout=15, check=True,
@@ -43,6 +43,7 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
     status = 1
     cleanup_status = 0
     resources = None
+    sitl_resources = None
     resource_error = None
     trace_env = ["-e", "FORESTPILOT_TRACE_REVALIDATION=true"] if environment.get(
         "FORESTPILOT_TRACE_REVALIDATION") == "true" else []
@@ -68,6 +69,12 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
                     if profile_resources and phase == "flight":
                         try:
                             resources = read_resources(compose, environment)
+                            if check == "course-speed":
+                                sitl_resources = read_resources(compose, environment, "sitl")
+                                for stats, cap in ((resources, 1400), (sitl_resources, 2400)):
+                                    if (stats["memory_limit_mib"] != cap or stats["swap_limit_mib"] != 0
+                                            or stats["oom_kills"]):
+                                        raise ValueError("speed track memory budget not enforced or OOM kill detected")
                         except (subprocess.SubprocessError, ValueError, KeyError) as error:
                             stderr = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
                             resource_error = (stderr or str(error)).strip()
@@ -95,6 +102,9 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
         result["cleanup_exit_code"] = cleanup_status
     if resources is not None:
         result["ros_resources"] = resources
+    if sitl_resources is not None:
+        result["sitl_resources"] = sitl_resources
+        result["combined_peak_upper_mib"] = round(resources["memory_peak_mib"] + sitl_resources["memory_peak_mib"], 1)
     if resource_error is not None:
         result["ros_resource_error"] = resource_error
     lines = (directory / "check.log").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -114,7 +124,8 @@ def run_check(compose, check, directory, environment, *, profile_resources=False
         last_line = next((line.strip() for line in reversed(detail_lines) if line.strip()), "")
         result["detail"] = next((line for line in reversed(lines)
                                  if line.startswith(("RuntimeError:", "AssertionError:"))), last_line)
-    timing_output = {"live-obstacle": ("OBSTACLE_TIMING: ", "obstacle_timing"),
+    timing_output = {"course-speed": ("SPEED_TRACK: ", "speed_track"),
+                     "live-obstacle": ("OBSTACLE_TIMING: ", "obstacle_timing"),
                      "live-explore": ("LIVE_EXPLORE_TIMING: ", "exploration_timing")}
     if check in timing_output:
         prefix, name = timing_output[check]
@@ -173,6 +184,12 @@ def main():
             parser.error("the requested CPU quota must round to at least one microsecond")
     if args.ros_memory_mib is not None and args.ros_memory_mib <= 0:
         parser.error("--ros-memory-mib must be positive")
+    speed_track = args.check == "course-speed"
+    if speed_track:
+        if args.ros_memory_mib is not None:
+            parser.error("course-speed uses a fixed combined memory budget")
+        args.ros_memory_mib = 1400
+        sim_rate = 1.0
     output = args.output.resolve()
     output.mkdir(parents=True)
     override = output / "compose.json"
@@ -185,7 +202,12 @@ def main():
         memory = f"{args.ros_memory_mib}m"
         ros.update(mem_limit=memory, memswap_limit=memory)
     profile_resources = args.ros_cpus is not None or args.ros_memory_mib is not None
-    override.write_text(json.dumps({"services": {"ros": ros}}), encoding="utf-8")
+    services = {"ros": ros}
+    if speed_track:
+        services["sitl"] = {"mem_limit": "2400m", "memswap_limit": "2400m",
+                            "environment": {"PX4_PARAM_MPC_XY_P": "1.8", "PX4_PARAM_MPC_XY_VEL_P_ACC": "3.5",
+                                            "PX4_PARAM_MPC_XY_VEL_D_ACC": "0.1"}}
+    override.write_text(json.dumps({"services": services}), encoding="utf-8")
     compose = ["docker", "compose", "-f", str(ROOT / "simulation/compose.yaml"), "-f", str(override),
                "-p", f"forestpilot-warehouse-{os.getpid()}"]
     suites = {"course": SPATIAL_CHECKS, "forest": FOREST_CHECKS}

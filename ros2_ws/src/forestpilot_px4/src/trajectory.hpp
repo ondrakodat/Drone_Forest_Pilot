@@ -45,7 +45,8 @@ struct Alignment
   std::array<uint8_t, 3> reset_counters;
 
   static std::optional<Alignment> establish(
-    const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local);
+    const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local,
+    bool world_enu = false);
   Vector transform(const Vector & position) const;
   bool consistent(
     const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local,
@@ -59,6 +60,7 @@ struct Trajectory
     int64_t offset{};
     Vector position{};
     Vector linear_velocity{};
+    Vector linear_acceleration{};
     double yaw{};
   };
 
@@ -81,7 +83,8 @@ struct Trajectory
     int64_t now, int64_t max_age);
   bool sample(
     int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
-    Vector * velocity = nullptr, bool velocity_feedforward = false) const;
+    Vector * velocity = nullptr, bool velocity_feedforward = false,
+    bool acceleration_feedforward = false) const;
   bool continuous_with(const Trajectory & next, int64_t now, const Alignment & alignment) const;
 
 private:

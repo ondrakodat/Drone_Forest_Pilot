@@ -136,7 +136,7 @@ def generate_world(scenario, layout, lidar_scan="forward"):
     element(light, "cast_shadows", "true")
 
     solid(
-        static_link(world, "ground"), "floor", "box", {"size": "36 36 0.5"},
+        static_link(world, "ground"), "floor", "box", {"size": vector(*layout.get("floor_size", (36, 36)), 0.5)},
         (0, 0, -0.25, 0, 0, 0), layout.get("floor_color", "0.29 0.36 0.19 1"),
     )
     if "ceiling_height" in layout:

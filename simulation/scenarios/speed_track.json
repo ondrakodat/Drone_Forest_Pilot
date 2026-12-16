@@ -1,0 +1,13 @@
+{
+  "speed_track": {
+    "trees": [],
+    "obstacles": [],
+    "floor_size": [280, 36],
+    "test_map": {
+      "origin": [-5, -4, 0],
+      "size": [135, 8, 7],
+      "resolution": 1.0,
+      "routes": {"course-speed": {"offset_xyz": [100, 0, 0], "clear": true}}
+    }
+  }
+}

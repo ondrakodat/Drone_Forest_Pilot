@@ -7,17 +7,20 @@ from pathlib import Path
 
 SPATIAL_CHECKS = ("course-climb", "course-descend", "course-under", "course-blocked", "course-chain")
 FOREST_CHECKS = ("forest-slalom", "forest-switchback")
-COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west", *FOREST_CHECKS)
+COURSE_CHECKS = (*SPATIAL_CHECKS, "course-east", "course-west", "course-speed", *FOREST_CHECKS)
 TRACED_CHECKS = ("course-chain", *FOREST_CHECKS)
 
 
 def scenario_for(check):
+    if check == "course-speed":
+        return "speed_track"
     return check.replace("-", "_") if check in FOREST_CHECKS else "flight_course"
 
 
 def load_course(path=None, *, scenario="flight_course"):
     if path is None:
-        filename = "flight_course.json" if scenario == "flight_course" else "prepared_forest.json"
+        filename = {"speed_track": "speed_track.json", "flight_course": "flight_course.json"}.get(
+            scenario, "prepared_forest.json")
         path = Path("/simulation/scenarios") / filename
     return json.loads(path.read_text(encoding="utf-8"))[scenario]
 
@@ -52,6 +55,22 @@ def endpoint(route, start):
         return tuple(position + delta for position, delta in zip(start, route["offset_xyz"]))
     x, y = route["end_xy"]
     return float(x), float(y), route.get("end_z", start[2] + route.get("delta_z", 0.0))
+
+
+def speed_profile(t):
+    """100 m straight in 20 s, with smooth eight-second ramps around a four-second cruise."""
+    speed = 30 / 3.6
+    if not 0 <= t <= 20:
+        raise ValueError("speed track time outside the planned leg")
+    if 8 <= t <= 12:
+        return speed * (t - 4), speed, 0.0
+    u = min(t, 20 - t) / 8
+    distance = speed * 8 * (u**3 - u**4 / 2)
+    velocity = speed * u**2 * (3 - 2 * u)
+    acceleration = speed * 6 * u * (1 - u) / 8
+    if t > 12:
+        return 100 - distance, velocity, -acceleration
+    return distance, velocity, acceleration
 
 
 def occupancy_message(layout, revision):

@@ -112,7 +112,7 @@ perception=true
 mapping=true
 prepared=false
 case "$FOREST_SCENARIO" in
-    flight_course|forest_slalom|forest_switchback) prepared=true ;;
+    flight_course|forest_slalom|forest_switchback|speed_track) prepared=true ;;
 esac
 if [[ $prepared == true ]]; then
     perception=false

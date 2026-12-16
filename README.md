@@ -8,12 +8,45 @@ plan motion through observed free space. Gazebo and PX4 provide inputs
 through ROS 2 adapters. Forest layouts and an indoor warehouse exercise the
 same mapping and navigation core.
 
-[Flight replay in Vue](#flight-replay-in-vue) · [Live map](#live-map-from-px4-sitl) · [Prepared flight course](#prepared-flight-course) ·
+[100 m speed test](#100-m-speed-test) · [Flight replay in Vue](#flight-replay-in-vue) · [Live map](#live-map-from-px4-sitl) · [Prepared flight course](#prepared-flight-course) ·
 [Prepared forest routes](#prepared-forest-routes) ·
 [Onboard camera](#onboard-camera-replay) ·
 [Test results](#verified-test-results) · [Compute budget](#onboard-compute-budget) ·
 [Quick start](#quick-start) · [Capabilities](#current-capabilities) ·
 [Architecture](#architecture) · [Development status](#development-status)
+
+## 100 m speed test
+
+**The simulated X500 cruised at 30.16 and 30.17 km/h in two real-time
+flights.** Both runs used headless Gazebo, PX4 SITL and ROS 2. The vehicle
+accelerated for eight seconds, cruised for four and braked for eight.
+PX4 returned to Hold, landed and disarmed on both runs.
+
+[![Accelerated telemetry replay of the second 100 m flight showing the vehicle's progress, speed curve and distance.](docs/media/speed-track.gif)](docs/media/speed-track.mp4)
+
+[Watch at normal speed (MP4, 21 s)](docs/media/speed-track.mp4) ·
+[Download the measurements (JSON)](docs/media/speed-track.json) ·
+[Run the test](simulation/README.md#fly-the-30-kmh-straight-track-with-a-4-gb-budget)
+
+The 4× preview and video reconstruct run 2 from logged odometry deviations
+and the planned profile, interpolated between samples. The marker shows
+progress along the track. Cruise speed below comes from measured displacement
+over the cruise interval.
+
+| Run | Cruise speed | Simulated time / wall time | Distance at rest | Max lateral error | Max along-track error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 30.155 km/h | 0.9976× | 100.456 m | 0.226 m | 1.258 m |
+| 2 | 30.167 km/h | 0.9992× | 100.419 m | 0.093 m | 1.192 m |
+
+**Memory budget.** The two containers shared a total allocation of 3,800 MiB
+(3.98 GB) with swap disabled. In both runs, ROS 2 peaked at 538.2 MiB and
+Gazebo with PX4 at 143.0 MiB. Their sum of 681.2 MiB is an upper bound on
+simultaneous use. It excludes the host OS and Docker VM overhead.
+
+**Scope.** This straight, obstacle-free course uses a prepared map, fixed
+world axes and track-specific controller settings and tolerances. Cameras,
+LiDAR rendering and live mapping were off. Autonomous obstacle avoidance
+at 30 km/h in an unfamiliar forest remains unverified.
 
 ## Flight replay in Vue
 

@@ -40,7 +40,7 @@ from forestpilot_planning.local_motion import MotionLimits, Sample, rest_to_rest
 from forestpilot_px4.telemetry import STATUS_TOPIC, versioned
 from forestpilot_sensors.lidar import filter_xyz
 from forestpilot_sensors.points import read_xyz
-from prepared_course import COURSE_CHECKS, FOREST_CHECKS, endpoint, load_course, scenario_for
+from prepared_course import COURSE_CHECKS, FOREST_CHECKS, endpoint, load_course, scenario_for, speed_profile
 from prepared_course import occupancy_message as course_occupancy
 
 BASE = "/forestpilot/verification/"
@@ -515,6 +515,64 @@ class CourseFixture(Fixture):
         self.stop_after_course()
         print(f"PASS: {check} measured delta_xyz={measured_offset} m, "
               f"position error={dist(final, target):.3f} m", flush=True)
+
+
+class SpeedFixture(CourseFixture):
+    def __init__(self, node, gcs):
+        super().__init__(node, gcs)
+        node.create_subscription(VehicleLocalPosition, versioned("/fmu/out/vehicle_local_position", VehicleLocalPosition),
+                                 lambda msg: self.data.update(local=msg), qos_profile_sensor_data)
+
+    def fly_course(self, check):
+        pose = self.data["odometry"].pose.pose
+        start = xyz(pose.position)
+        assert hypot(*start[:2]) < 0.12
+        target = endpoint(self.layout["test_map"]["routes"][check], start)
+        rotation = (*xyz(pose.orientation), pose.orientation.w)
+        zero = (0., 0., 0.)
+        samples = [Sample(0, start, rotation, zero, zero)]
+        for i in range(101):
+            x, v, a = speed_profile(i / 5)
+            samples.append(Sample(3 * SECOND_NS + i * 200_000_000, (start[0] + x, *start[1:]),
+                                  rotation, (v, 0., 0.), (a, 0., 0.)))
+        samples.append(Sample(29 * SECOND_NS, target, rotation, zero, zero))
+        self.identity += 1
+        header = self.header()
+        self.publish_course_map(header)
+        self.play([trajectory_point(sample) for sample in samples], header)
+        self.enter()
+        observations = []
+        local = self.wait(lambda: self.data.get("local"), "missing PX4 local position")
+
+        def arrived():
+            msg = self.data["odometry"]
+            t = (stamp_ns(msg.header.stamp) - stamp_ns(header.stamp)) / SECOND_NS - 3
+            point = xyz(msg.pose.pose.position)
+            if self.inhibited_at is not None:
+                raise RuntimeError(f"speed track inhibited at {t:.2f} s, position {point}, "
+                                   f"speed {hypot(*xyz(msg.twist.twist.linear)):.2f} m/s, "
+                                   f"permission: {self.data['permission'].detail}, event: {self.events[-1:]}")
+            if t >= 0 and (not observations or t > observations[-1][0]):
+                x, v, _ = speed_profile(min(t, 20))
+                if not observations or int(t * 4) != int(observations[-1][0] * 4):
+                    px = self.data["local"]
+                    print(f"TRACK t={t:.2f} px={px.y-local.y-x:.2f} py={local.x-px.x:.2f} yaw={px.heading:.3f} "
+                          f"dx={point[0]-start[0]-x:.3f} dy={point[1]-start[1]:.3f} "
+                          f"dz={point[2]-start[2]:.3f} dv={hypot(*xyz(msg.twist.twist.linear))-v:.3f}", flush=True)
+                observations.append((t, monotonic(), point[0], abs(point[1] - start[1]), abs(point[0] - start[0] - x)))
+            return t >= 20 and self.mode(OFFBOARD) and dist(point, target) < 0.6 and self.stationary()
+
+        self.wait(arrived, "speed track did not settle at 100 m", timeout=45)
+        self.stop_after_course()
+        cruise = [row for row in observations if 8 <= row[0] <= 12]
+        assert len(cruise) >= 2 and cruise[-1][0] - cruise[0][0] >= 3.8
+        kmh = 3.6 * (cruise[-1][2] - cruise[0][2]) / (cruise[-1][0] - cruise[0][0])
+        rate = (observations[-1][0] - observations[0][0]) / (observations[-1][1] - observations[0][1])
+        print("SPEED_TRACK: " + json.dumps({"cruise_kmh": round(kmh, 3), "real_time_factor": round(rate, 4),
+                                            "max_lateral_error_m": round(max(r[3] for r in observations), 3),
+                                            "max_longitudinal_error_m": round(max(r[4] for r in observations), 3),
+                                            "distance_m": round(observations[-1][2] - start[0], 3)}), flush=True)
+        assert abs(kmh - 30) <= 0.5 and 0.98 <= rate <= 1.02, "speed or real-time factor outside tolerance"
 
 
 class CourseChainFixture(CourseFixture):
@@ -1653,6 +1711,8 @@ def verify(fixture, offboard_pid, check):
     dwell = 0.0
     if check in FOREST_CHECKS:
         min_altitude, dwell = 2.05, 0.6
+    if check == "course-speed":
+        dwell = 3.0
     held_since = None
 
     def settled_takeoff():
@@ -1760,6 +1820,7 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gcs:
             gcs.bind(("127.0.0.1", 14550))
             fixture = {**dict.fromkeys(COURSE_CHECKS, CourseFixture), "course-chain": CourseChainFixture,
+                       "course-speed": SpeedFixture,
                        **dict.fromkeys(FOREST_CHECKS, ForestCourseFixture),
                        "follow": FollowFixture, "handoff": HandoffFixture, "planner-follow": PlannerFollowFixture,
                        "planner-revalidate": PlannerFollowFixture, "pending-map": PendingMapFixture,

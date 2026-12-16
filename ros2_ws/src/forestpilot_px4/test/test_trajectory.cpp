@@ -166,11 +166,28 @@ TEST(Trajectory, ValidatesBothLeaseClocksAndExactAuthority)
   EXPECT_FALSE(trajectory.allows(lease, "odom", now, 0, limit));
 }
 
+TEST(Alignment, SurveyedWorldDoesNotRotatePositionsByCompassBias)
+{
+  nav_msgs::msg::Odometry odometry;
+  odometry.pose.pose.orientation.w = 1.0;
+  px4_msgs::msg::VehicleLocalPosition local;
+  local.heading = std::acos(-1.0) / 2 + 0.07;
+  local.x = 2.0;
+  const auto alignment = Alignment::establish(odometry, local, true);
+  ASSERT_TRUE(alignment);
+  EXPECT_EQ(alignment->transform({0, 100, 0}), (Vector{2, 100, 0}));
+  EXPECT_TRUE(alignment->consistent(odometry, local, 0.5, 0.35));
+  local.heading += 0.5;
+  EXPECT_FALSE(alignment->consistent(odometry, local, 0.5, 0.35));
+}
+
 TEST(Trajectory, InterpolatesVelocityFeedforwardWithoutPositionTranslation)
 {
   auto message = candidate();
   message.points[0].linear_velocity.set__x(0.4).set__z(0.2);
   message.points[1].linear_velocity.set__x(0.8).set__z(0.4);
+  message.points[0].linear_acceleration.set__x(1.0).set__z(-0.2);
+  message.points[1].linear_acceleration.set__x(2.0).set__z(0.4);
   const Alignment alignment{std::acos(-1.0) / 2, {5, 6, 7}, {0, 0, 0}};
   Trajectory trajectory;
   ASSERT_TRUE(trajectory.load(message, "odom"));
@@ -180,6 +197,10 @@ TEST(Trajectory, InterpolatesVelocityFeedforwardWithoutPositionTranslation)
   EXPECT_NEAR(output.velocity[1], 0.0, 1e-6);
   EXPECT_NEAR(output.velocity[2], -0.3, 1e-6);
   EXPECT_TRUE(std::isnan(output.acceleration[0]));
+  ASSERT_TRUE(trajectory.sample(1'500'000'000, alignment, output, nullptr, true, true));
+  EXPECT_NEAR(output.acceleration[0], -1.5, 1e-6);
+  EXPECT_NEAR(output.acceleration[1], 0.0, 1e-6);
+  EXPECT_NEAR(output.acceleration[2], -0.1, 1e-6);
 }
 
 TEST(Trajectory, RejectsInvalidOrUnboundedCandidateBeforeSampling)

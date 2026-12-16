@@ -55,7 +55,8 @@ double distance(const Vector & a, const Vector & b)
 }
 
 std::optional<Alignment> Alignment::establish(
-  const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local)
+  const nav_msgs::msg::Odometry & odometry, const px4_msgs::msg::VehicleLocalPosition & local,
+  bool world_enu)
 {
   const auto & linear = odometry.twist.twist.linear;
   const auto & pose = odometry.pose.pose;
@@ -68,7 +69,9 @@ std::optional<Alignment> Alignment::establish(
   {
     return std::nullopt;
   }
-  const auto heading = wrap(local.heading - *yaw);
+  // On a surveyed ENU track both position frames already share geographic
+  // north. Rotating the whole route by initial compass bias accumulates drift.
+  const auto heading = world_enu ? 0.0 : wrap(local.heading - *yaw);
   const auto rotated = rotate(position, heading);
   return Alignment{
     heading, {local.x - rotated[0], local.y - rotated[1], local.z - rotated[2]}, resets(local)};
@@ -121,7 +124,7 @@ bool Trajectory::load(
     {
       return false;
     }
-    samples[index] = {offset, position, linear_velocity, *yaw};
+    samples[index] = {offset, position, linear_velocity, ned_vector(point.linear_acceleration), *yaw};
     previous = offset;
   }
   if (start_ns + previous > expiry_ns) {
@@ -172,7 +175,7 @@ bool Trajectory::lease_is_live(
 
 bool Trajectory::sample(
   int64_t now, const Alignment & alignment, px4_msgs::msg::TrajectorySetpoint & output,
-  Vector * velocity, bool velocity_feedforward) const
+  Vector * velocity, bool velocity_feedforward, bool acceleration_feedforward) const
 {
   if (!includes(now)) {
     return false;
@@ -208,22 +211,30 @@ bool Trajectory::sample(
     static_cast<float>(target[0]), static_cast<float>(target[1]), static_cast<float>(target[2])};
   output.yaw = static_cast<float>(yaw);
   output.velocity.fill(nan);
-  if (velocity_feedforward) {
+  const auto interpolate = [&](const Vector & from, const Vector & to, auto & values) {
     Vector planned{};
     for (std::size_t axis = 0; axis < planned.size(); ++axis) {
-      planned[axis] = first.linear_velocity[axis] +
-        fraction * (next->linear_velocity[axis] - first.linear_velocity[axis]);
+      planned[axis] = from[axis] + fraction * (to[axis] - from[axis]);
     }
     const auto feedforward = rotate(planned, alignment.heading);
     for (std::size_t axis = 0; axis < feedforward.size(); ++axis) {
-      const auto speed = feedforward[axis];
-      if (!std::isfinite(speed) || std::abs(speed) > std::numeric_limits<float>::max()) {
+      const auto value = feedforward[axis];
+      if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
         return false;
       }
-      output.velocity[axis] = static_cast<float>(speed);
+      values[axis] = static_cast<float>(value);
     }
-  }
+    return true;
+  };
   output.acceleration.fill(nan);
+  if (velocity_feedforward && !interpolate(first.linear_velocity, next->linear_velocity, output.velocity)) {
+    return false;
+  }
+  if (acceleration_feedforward &&
+    !interpolate(first.linear_acceleration, next->linear_acceleration, output.acceleration))
+  {
+    return false;
+  }
   output.jerk.fill(nan);
   output.yawspeed = nan;
   return true;

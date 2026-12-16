@@ -576,6 +576,41 @@ the command exits nonzero if any run failed. Use `--image` to select an already
 built ROS image and `--mapping-period` to vary the map publication period in
 seconds. Choose a new output directory for each series.
 
+### Fly the 30 km/h straight track with a 4 GB budget
+
+Rebuild the phase 2 image with the current PX4 adapter before running this check.
+From the repository root, choose a new output directory for each series.
+
+```sh
+python scripts/phase10/repeat-warehouse.py logs/speed-track --check course-speed --runs 1
+```
+
+The headless test uses Gazebo physics, PX4 SITL, ROS 2 localization, the
+clearance service, navigation supervisor and Offboard adapter. Like the prepared
+forest courses, it uses a known map without rendering camera or LiDAR data.
+The level 100 m track contains no obstacles. This measures straight-line
+tracking and timing only. It does not validate live mapping, obstacle avoidance
+or physical flight at this speed.
+
+The test allocates 1400 MiB to ROS and 2400 MiB to Gazebo with PX4, a total of
+3,984,588,800 bytes with swap disabled. Host OS and Docker VM overhead are
+outside these limits. The summary includes both cgroup peaks. Their sum is
+an upper bound because the peaks may occur at different times.
+
+After takeoff and priming, the trajectory ramps up for eight seconds, cruises
+for four and brakes for eight. The test measures cruise speed from odometry
+displacement and timestamps during seconds 8–12. It requires 30 ± 0.5 km/h
+and a simulation-to-wall-clock ratio of 0.98–1.02 over the moving leg.
+The vehicle must settle within 0.60 m of the goal, return to Hold, land and
+disarm. Only this fixture enables acceleration feedforward and uses the
+105 m planning horizon, 9 m/s speed limit and 2 m/s² acceleration limit.
+It assumes Gazebo's geographic ENU axes, supplies separate PX4 horizontal
+controller gains and uses a static map with a 35 s validity window. The
+supervisor allows 1.4 m of position error and 1 m/s of velocity error here
+and expands the clearance margin from 0.1 to 1.1 m. The adapter checks both
+frame alignment and setpoint error against 1.4 m. These settings apply to
+the empty test track only.
+
 ### Profile the ROS service under resource limits
 
 ```sh

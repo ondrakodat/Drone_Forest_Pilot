@@ -151,6 +151,8 @@ public:
     allow_map_revalidation_ = declare_parameter<bool>("allow_map_revalidation", false);
     trace_inhibition_ = declare_parameter<bool>("trace_inhibition", false);
     velocity_feedforward_ = declare_parameter<bool>("velocity_feedforward", false);
+    acceleration_feedforward_ = declare_parameter<bool>("acceleration_feedforward", false);
+    world_enu_ = declare_parameter<bool>("world_enu", false);
 
     diagnostics_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "vehicle/offboard/diagnostics", 10);
@@ -464,7 +466,7 @@ private:
         reply.message = error;
         return;
       }
-      const auto alignment = Alignment::establish(*odometry, *local);
+      const auto alignment = Alignment::establish(*odometry, *local, world_enu_);
       if (!alignment) {
         reply.message = "wait for a stationary Hold before establishing frame alignment";
         return;
@@ -737,7 +739,9 @@ private:
     }
     if (status.nav_state == kOffboard && !pending_) {
       Setpoint setpoint;
-      if (!trajectory_.sample(tick, session_->alignment, setpoint, nullptr, velocity_feedforward_)) {
+      if (!trajectory_.sample(tick, session_->alignment, setpoint, nullptr,
+        velocity_feedforward_, acceleration_feedforward_))
+      {
         return "trajectory execution window has ended or has not started";
       }
       if (distance({setpoint.position[0], setpoint.position[1], setpoint.position[2]},
@@ -821,6 +825,8 @@ private:
   bool allow_map_revalidation_{false};
   bool trace_inhibition_{false};
   bool velocity_feedforward_{false};
+  bool acceleration_feedforward_{false};
+  bool world_enu_{false};
   std::atomic<bool> epoch_changed_{false};
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
   rclcpp::Publisher<Heartbeat>::SharedPtr heartbeat_;
